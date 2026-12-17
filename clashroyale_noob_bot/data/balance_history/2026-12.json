@@ -1,0 +1,316 @@
+{
+  "patch_id": "2026-12-clash-royale-balance",
+  "source": "https://supercell.com/en/games/clashroyale/blog/release-notes/december-2026-balance-changes/",
+  "published_on": "2026-12-08",
+  "effective_dates": ["2026-12-08", "2026-12-16"],
+  "reported_card_level": 11,
+  "source_note": "Supercell states that published card values are scaled at Level 11. Values here are transcribed from the official notes; they are not yet applied to game_data.json.",
+  "changes": [
+    {
+      "card": "archer_queen",
+      "form": "evolution",
+      "effective_on": "2026-12-16",
+      "stat": "sneaky_archers_dps_boost",
+      "old_value": "present",
+      "new_value": "removed",
+      "unit": null
+    },
+    {
+      "card": "barbarian_king",
+      "form": "base",
+      "effective_on": "2026-12-16",
+      "stat": "damage",
+      "old_value": 384,
+      "new_value": 419,
+      "unit": "damage_per_hit"
+    },
+    {
+      "card": "barbarian_king",
+      "form": "base",
+      "effective_on": "2026-12-16",
+      "stat": "hit_speed",
+      "old_value": 1.5,
+      "new_value": 1.4,
+      "unit": "seconds_per_attack"
+    },
+    {
+      "card": "barbarian_king",
+      "form": "gauntlet_grab",
+      "effective_on": "2026-12-16",
+      "stat": "crown_tower_damage",
+      "old_value": 563,
+      "new_value": 419,
+      "unit": "damage_per_ability"
+    },
+    {
+      "card": "ice_wizard",
+      "form": "hero",
+      "effective_on": "2026-12-08",
+      "stat": "snowman_hitpoints",
+      "old_value": 266,
+      "new_value": 81,
+      "unit": "hitpoints"
+    },
+    {
+      "card": "ice_wizard",
+      "form": "hero",
+      "effective_on": "2026-12-08",
+      "stat": "snowman_freeze_duration",
+      "old_value": 5,
+      "new_value": 4.5,
+      "unit": "seconds"
+    },
+    {
+      "card": "ice_wizard",
+      "form": "hero",
+      "effective_on": "2026-12-08",
+      "stat": "snowman_defeat_slowdown_duration",
+      "old_value": 2,
+      "new_value": 0,
+      "unit": "seconds"
+    },
+    {
+      "card": "valkyrie",
+      "form": "hero",
+      "effective_on": "2026-12-08",
+      "stat": "ability_damage_per_second",
+      "old_value": 388,
+      "new_value": 348,
+      "unit": "damage_per_second"
+    },
+    {
+      "card": "valkyrie",
+      "form": "hero",
+      "effective_on": "2026-12-08",
+      "stat": "damage_reduction",
+      "old_value": 15,
+      "new_value": 10,
+      "unit": "percent"
+    },
+    {
+      "card": "valkyrie",
+      "form": "hero",
+      "effective_on": "2026-12-08",
+      "stat": "dash_distance",
+      "old_value": 5.5,
+      "new_value": 5,
+      "unit": "tiles"
+    },
+    {
+      "card": "battle_ram",
+      "form": "evolution",
+      "effective_on": "2026-12-08",
+      "stat": "charge_damage_after_first_bounce",
+      "old_value": 573,
+      "new_value": 286,
+      "unit": "damage"
+    },
+    {
+      "card": "cannon",
+      "form": "evolution",
+      "effective_on": "2026-12-08",
+      "stat": "barrage_delay",
+      "old_value": 0,
+      "new_value": 0.75,
+      "unit": "seconds"
+    },
+    {
+      "card": "elite_barbarians",
+      "form": "evolution",
+      "effective_on": "2026-12-08",
+      "stat": "spear_damage",
+      "old_value": 220,
+      "new_value": 192,
+      "unit": "damage_per_spear"
+    },
+    {
+      "card": "furnace",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "passive_spawn_interval",
+      "old_value": 5,
+      "new_value": 6,
+      "unit": "seconds"
+    },
+    {
+      "card": "goblin_hut",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "spawn_interval",
+      "old_value": 2.2,
+      "new_value": 2.4,
+      "unit": "seconds"
+    },
+    {
+      "card": "royal_chef",
+      "form": "tower_troop",
+      "effective_on": "2026-12-08",
+      "stat": "cooking_time_when_attacking",
+      "old_value": 38,
+      "new_value": 76,
+      "unit": "seconds"
+    },
+    {
+      "card": "royal_chef",
+      "form": "tower_troop",
+      "effective_on": "2026-12-08",
+      "stat": "delay_before_first_levelup",
+      "old_value": 7,
+      "new_value": 13,
+      "unit": "seconds"
+    },
+    {
+      "card": "fisherman",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "hit_speed",
+      "old_value": 1.3,
+      "new_value": 1.1,
+      "unit": "seconds_per_attack"
+    },
+    {
+      "card": "executioner",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "damage",
+      "old_value": 179,
+      "new_value": 186,
+      "unit": "damage_per_hit"
+    },
+    {
+      "card": "pekka",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "damage",
+      "old_value": 842,
+      "new_value": 867,
+      "unit": "damage_per_hit"
+    },
+    {
+      "card": "pekka",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "hitpoints",
+      "old_value": 3760,
+      "new_value": 3891,
+      "unit": "hitpoints"
+    },
+    {
+      "card": "pekka",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "sight_range",
+      "old_value": 5,
+      "new_value": 5.5,
+      "unit": "tiles"
+    },
+    {
+      "card": "ram_rider",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "hitpoints",
+      "old_value": 1766,
+      "new_value": 1861,
+      "unit": "hitpoints"
+    },
+    {
+      "card": "ram_rider",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "rider_hit_speed",
+      "old_value": 1.1,
+      "new_value": 1,
+      "unit": "seconds_per_attack"
+    },
+    {
+      "card": "void",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "damage_targets_2_to_4",
+      "old_value": 307,
+      "new_value": 335,
+      "unit": "damage_per_wave"
+    },
+    {
+      "card": "void",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "damage_targets_5_or_more",
+      "old_value": 153,
+      "new_value": 168,
+      "unit": "damage_per_wave"
+    },
+    {
+      "card": "void",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "first_hit_delay",
+      "old_value": 1,
+      "new_value": 0.8,
+      "unit": "seconds"
+    },
+    {
+      "card": "golden_knight",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "damage",
+      "old_value": 168,
+      "new_value": 184,
+      "unit": "damage_per_hit"
+    },
+    {
+      "card": "golden_knight",
+      "form": "ability_damage",
+      "effective_on": "2026-12-08",
+      "stat": "damage",
+      "old_value": 335,
+      "new_value": 368,
+      "unit": "damage"
+    },
+    {
+      "card": "little_prince",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "damage",
+      "old_value": 104,
+      "new_value": 110,
+      "unit": "damage_per_hit"
+    },
+    {
+      "card": "skeleton_king",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "damage",
+      "old_value": 204,
+      "new_value": 222,
+      "unit": "damage_per_hit"
+    },
+    {
+      "card": "giant_skeleton",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "sight_range",
+      "old_value": 5,
+      "new_value": 5.5,
+      "unit": "tiles"
+    },
+    {
+      "card": "bowler",
+      "form": "hero",
+      "effective_on": "2026-12-08",
+      "stat": "ability_damage",
+      "old_value": 384,
+      "new_value": 366,
+      "unit": "damage"
+    },
+    {
+      "card": "bowler",
+      "form": "base",
+      "effective_on": "2026-12-08",
+      "stat": "movement_speed_category",
+      "old_value": "slow",
+      "new_value": "medium",
+      "unit": null
+    }
+  ]
+}

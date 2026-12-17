@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clashroyale_noob_bot.local/schemas/card-knowledge-1.json",
+  "title": "Clash Royale Card Knowledge Database",
+  "description": "Versioned card, form, unit, and mechanic facts. Unknown values must remain null and carry unknown status.",
+  "type": "object",
+  "required": ["schema_version", "snapshot", "sources", "cards", "forms", "tower_troops"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "snapshot": {
+      "type": "object",
+      "required": ["verified_on", "game_version", "level_scale"],
+      "properties": {
+        "verified_on": {"type": ["string", "null"], "format": "date"},
+        "game_version": {"type": ["string", "null"]},
+        "level_scale": {"type": "string"},
+        "level_data_targets": {"type": "object", "additionalProperties": true},
+        "notes": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "url", "source_type"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "url": {"type": ["string", "null"], "format": "uri"},
+          "source_type": {"enum": ["official_api", "official_patch_notes", "game_data_export", "secondary_reference", "in_game_observation"]},
+          "game_version": {"type": ["string", "null"]},
+          "license_or_terms": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "description": "Inventory counts do not imply that every card statistic is known or verified.",
+      "additionalProperties": true
+    },
+    "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}},
+    "forms": {"type": "array", "items": {"$ref": "#/$defs/card_form"}},
+    "tower_troops": {"type": "array", "items": {"$ref": "#/$defs/card"}}
+  },
+  "$defs": {
+    "fact": {
+      "type": "object",
+      "required": ["value", "unit", "level", "source_id", "verified_on", "game_version", "status"],
+      "properties": {
+        "value": {},
+        "unit": {"type": ["string", "null"]},
+        "level": {"type": ["integer", "null"], "minimum": 1},
+        "level_invariant": {"type": "boolean", "default": false},
+        "source_id": {"type": ["string", "null"]},
+        "verified_on": {"type": ["string", "null"], "format": "date"},
+        "game_version": {"type": ["string", "null"]},
+        "status": {"enum": ["verified", "secondary_unverified", "estimated", "unknown", "derived"]},
+        "derivation": {"type": ["string", "null"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "unknown"}}, "required": ["status"]},
+          "then": {"properties": {"value": {"type": "null"}}}
+        }
+      ],
+      "additionalProperties": false
+    },
+    "card": {
+      "type": "object",
+      "required": ["key", "name", "id", "kind", "card_type", "elixir_cost", "rarity", "facts", "units", "mechanics"],
+      "properties": {
+        "key": {"type": "string"},
+        "name": {"type": "string"},
+        "id": {"$ref": "#/$defs/fact"},
+        "kind": {"enum": ["base_card", "tower_troop"]},
+        "card_type": {"enum": ["troop", "spell", "building", "tower_troop", "other", "unknown"]},
+        "elixir_cost": {"$ref": "#/$defs/fact"},
+        "rarity": {"$ref": "#/$defs/fact"},
+        "facts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/fact"}},
+        "units": {"type": "array", "items": {"$ref": "#/$defs/unit"}},
+        "mechanics": {"type": "array", "items": {"type": "object", "required": ["name", "parameters"], "properties": {"name": {"type": "string"}, "parameters": {"type": "object", "additionalProperties": {"$ref": "#/$defs/fact"}}}, "additionalProperties": false}},
+        "form_keys": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "unit": {
+      "type": "object",
+      "required": ["name", "count", "facts"],
+      "properties": {
+        "name": {"type": "string"},
+        "count": {"$ref": "#/$defs/fact"},
+        "facts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/fact"}}
+      },
+      "additionalProperties": false
+    },
+    "card_form": {
+      "type": "object",
+      "required": ["key", "base_card_key", "form_type", "name", "facts", "units", "mechanics"],
+      "properties": {
+        "key": {"type": "string"},
+        "base_card_key": {"type": "string"},
+        "form_type": {"enum": ["evolution", "hero", "champion_ability", "other"]},
+        "name": {"type": "string"},
+        "cycles": {"$ref": "#/$defs/fact"},
+        "facts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/fact"}},
+        "units": {"type": "array", "items": {"$ref": "#/$defs/unit"}},
+        "mechanics": {"type": "array", "items": {"type": "object", "required": ["name", "parameters"], "properties": {"name": {"type": "string"}, "parameters": {"type": "object", "additionalProperties": {"$ref": "#/$defs/fact"}}}, "additionalProperties": false}}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
