@@ -70,7 +70,7 @@ def as_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def create_mcp(operations: list[Operation]) -> FastMCP:
-    mcp = FastMCP("Clash Royale Noob Bot", instructions=INSTRUCTIONS)
+    mcp = FastMCP("clashroyale_noob_bot", instructions=INSTRUCTIONS)
     for operation in operations:
         mcp.tool(
             as_tool(operation.fn),

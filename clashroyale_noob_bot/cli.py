@@ -35,7 +35,7 @@ except ImportError as e:
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Clash Royale Noob Bot")
+    parser = argparse.ArgumentParser(description="clashroyale_noob_bot")
     parser.add_argument(
         "--headless",
         action="store_true",

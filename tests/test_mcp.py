@@ -192,7 +192,7 @@ def test_mcp_is_served_over_http(controller: BotController) -> None:
             headers={"Accept": "application/json, text/event-stream"},
         )
         assert response.status_code == 200
-        assert "Clash Royale Noob Bot" in response.text
+        assert "clashroyale_noob_bot" in response.text
         # The REST routes and docs still win over the mount.
         assert http.get("/api/status").json() == {"status": "stopped"}
         assert http.get("/docs").status_code == 200

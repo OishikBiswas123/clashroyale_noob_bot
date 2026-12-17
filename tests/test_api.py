@@ -314,7 +314,7 @@ def test_web_ui_is_served_at_the_root(client: TestClient) -> None:
     response = client.get("/")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
-    assert "<title>Clash Royale Noob Bot</title>" in response.text
+    assert "<title>clashroyale_noob_bot</title>" in response.text
 
 
 def test_app_shutdown_removes_all_controller_listeners(

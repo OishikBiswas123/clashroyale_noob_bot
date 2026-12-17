@@ -200,7 +200,7 @@ def create_app(
                 controller.remove_observation_listener(publish_state)
 
     app = FastAPI(
-        title="Clash Royale Noob Bot",
+        title="clashroyale_noob_bot",
         # Entered first, so it exits last: the bot stops after MCP's
         # sessions have closed.
         lifespan=combine_lifespans(lifespan, mcp_app.lifespan),
@@ -241,12 +241,18 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     def web_ui() -> FileResponse:
-        return FileResponse(WEB_UI_PATH, media_type="text/html")
+        return FileResponse(
+            WEB_UI_PATH,
+            media_type="text/html",
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/style.css", include_in_schema=False)
     def web_css() -> FileResponse:
         return FileResponse(
-            os.path.join(WEB_DIR, "style.css"), media_type="text/css"
+            os.path.join(WEB_DIR, "style.css"),
+            media_type="text/css",
+            headers={"Cache-Control": "no-store"},
         )
 
     @app.get("/app.js", include_in_schema=False)
@@ -254,6 +260,7 @@ def create_app(
         return FileResponse(
             os.path.join(WEB_DIR, "app.js"),
             media_type="application/javascript",
+            headers={"Cache-Control": "no-store"},
         )
 
     @app.get("/logo.svg", include_in_schema=False)
@@ -262,7 +269,11 @@ def create_app(
         # not have it. The page hides the image then.
         if not os.path.exists(LOGO_PATH):
             return Response(status_code=404)
-        return FileResponse(LOGO_PATH, media_type="image/svg+xml")
+        return FileResponse(
+            LOGO_PATH,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "no-store"},
+        )
 
     # Last, so it only gets what no route above matched. It serves /mcp.
     app.mount("/", mcp_app)
