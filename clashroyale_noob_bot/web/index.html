@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+  The bot's browser UI, served by the API at / (with /style.css and /app.js).
+  No build step: it only talks to the API (REST and WebSockets under /api),
+  so it does nothing the API can't. See clashroyale_noob_bot/api/app.py.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clash Royale Noob Bot</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+  <img src="/logo.svg" id="logo" alt="">
+  <div>
+    <h1>Clash Royale Noob Bot</h1>
+    <div class="sub"><a href="https://github.com/OishikBiswas123/clashroyale_noob_Bot" target="_blank" rel="noopener">GitHub</a> · <a href="/docs" target="_blank" rel="noopener">API docs</a></div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="status" data-status="offline"><span class="dot"></span><span id="status-text">Connecting…</span></span>
+  <button class="btn" id="pause" hidden title="Pause or resume (P)">Pause <kbd>P</kbd></button>
+  <button class="btn primary" id="startstop" disabled>Start</button>
+</header>
+<div id="banner">Lost connection to the bot. Retrying…</div>
+
+<main>
+  <section class="card" id="view" aria-label="What the bot sees">
+    <div class="opp-deck" id="opp-deck" hidden>
+      <div class="head"><span>Their deck</span><span class="right" id="opp-deck-count"></span></div>
+      <ol id="opp-deck-cards" aria-label="The opponent's cards seen this battle"></ol>
+    </div>
+    <div class="shot" id="shot">
+      <img id="shot-img" alt="The latest screenshot, annotated with the units, towers, cards, elixir and time the bot read">
+      <div class="empty"><span id="shot-msg">Start the bot to see what it sees.</span>
+        <button class="btn small" id="shot-enable" hidden>Turn on annotated frames</button></div>
+    </div>
+  </section>
+
+  <section class="card" id="logs">
+    <h2>Logs
+      <span class="right log-tools">
+        <input type="search" id="log-filter" placeholder="Filter" aria-label="Filter logs">
+        <button class="btn small" id="log-clear">Clear</button>
+      </span>
+    </h2>
+    <div class="log-wrap"><div id="log" role="log" aria-live="off"></div></div>
+  </section>
+
+  <section class="card" id="settings-card">
+    <h2>Settings</h2>
+    <div class="body">
+      <form class="settings" id="settings">
+        <fieldset>
+          <legend>Bot</legend>
+          <label class="field"><span>Device serial (from <code>adb devices</code>)</span>
+            <input type="text" data-key="adb.device_serial" spellcheck="false" autocomplete="off"></label>
+          <label class="field"><span>Who plays the cards</span>
+            <select data-key="bot.policy">
+              <option value="builtin">Built-in policy</option>
+              <option value="external">External client (POST /api/play)</option>
+            </select></label>
+          <label class="field"><span>Log level</span>
+            <select data-key="bot.log_level">
+              <option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option><option>CRITICAL</option>
+            </select></label>
+        </fieldset>
+        <fieldset>
+          <legend>In game</legend>
+          <label class="field"><span>Longest wait after a play (seconds)</span>
+            <input type="number" data-key="ingame.play_action" min="0.1" max="5" step="0.1"></label>
+          <label class="check"><input type="checkbox" data-key="bot.load_deck"> Load deck on startup</label>
+          <label class="check"><input type="checkbox" data-key="bot.auto_start_game"> Auto start games</label>
+        </fieldset>
+        <fieldset>
+          <legend>Visuals</legend>
+          <label class="check"><input type="checkbox" data-key="visuals.show_images"> Annotate frames (for /api/frames and screenshots)</label>
+          <label class="check"><input type="checkbox" data-key="visuals.save_images"> Save labelled images to debug/</label>
+          <label class="check"><input type="checkbox" data-key="visuals.save_labels"> Save labels to debug/</label>
+        </fieldset>
+        <fieldset class="deck-fieldset">
+          <legend>Deck</legend>
+          <div class="deck-grid" id="deck" data-key="bot.deck"></div>
+        </fieldset>
+      </form>
+      <div class="settings-foot">
+        <button class="btn" id="save">Save to config.yaml</button>
+        <span class="note" id="settings-note">Changes apply straight away, and last until the bot is closed unless saved.</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

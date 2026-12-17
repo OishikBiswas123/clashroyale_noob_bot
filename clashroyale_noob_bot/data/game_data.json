@@ -1,0 +1,4963 @@
+{
+ "cards": {
+  "archer_queen": {
+   "cost": 5,
+   "game_name": "ArcherQueen",
+   "id": 26000072,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ArcherQueen",
+     "unit": "archer_queen"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "archer_queen"
+   ]
+  },
+  "archers": {
+   "cost": 3,
+   "game_name": "Archer",
+   "id": 26000001,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 2,
+     "game_name": "Archer",
+     "unit": "archer"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "archer"
+   ]
+  },
+  "arrows": {
+   "cost": 3,
+   "game_name": "Arrows",
+   "id": 28000001,
+   "rarity": "common",
+   "spell": {
+    "crown_tower_damage_percent": 20,
+    "damage": 48,
+    "radius": 3.5,
+    "waves": 3
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "baby_dragon": {
+   "cost": 4,
+   "game_name": "BabyDragon",
+   "id": 26000015,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BabyDragon",
+     "unit": "baby_dragon"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "baby_dragon"
+   ]
+  },
+  "balloon": {
+   "cost": 5,
+   "game_name": "Balloon",
+   "id": 26000006,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Balloon",
+     "unit": "balloon"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "balloon",
+    "bomb"
+   ]
+  },
+  "bandit": {
+   "cost": 3,
+   "game_name": "Assassin",
+   "id": 26000046,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Assassin",
+     "unit": "bandit"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "bandit"
+   ]
+  },
+  "barbarian_barrel": {
+   "cost": 2,
+   "game_name": "BarbLog",
+   "id": 28000015,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": 84,
+    "radius": 1.3,
+    "waves": 1
+   },
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Barbarian",
+     "unit": "barbarian"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "spell",
+   "units": [
+    "barbarian"
+   ]
+  },
+  "barbarian_hut": {
+   "cost": 6,
+   "game_name": "BarbarianHut",
+   "id": 27000005,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BarbarianHut",
+     "unit": "barbarian_hut"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "barbarian_hut",
+    "barbarian"
+   ]
+  },
+  "barbarians": {
+   "cost": 5,
+   "game_name": "Barbarians",
+   "id": 26000008,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 5,
+     "game_name": "Barbarian",
+     "unit": "barbarian"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "barbarian"
+   ]
+  },
+  "bats": {
+   "cost": 2,
+   "game_name": "Bats",
+   "id": 26000049,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 5,
+     "game_name": "Bat",
+     "unit": "bat"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "bat"
+   ]
+  },
+  "battle_healer": {
+   "cost": 4,
+   "game_name": "BattleHealer",
+   "id": 26000068,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BattleHealer",
+     "unit": "battle_healer"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "battle_healer"
+   ]
+  },
+  "battle_ram": {
+   "cost": 4,
+   "game_name": "BattleRam",
+   "id": 26000036,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BattleRam",
+     "unit": "battle_ram"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "battle_ram",
+    "barbarian"
+   ]
+  },
+  "berserker": {
+   "cost": 2,
+   "game_name": "Berserker",
+   "id": 26000102,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Berserker",
+     "unit": "berserker"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "berserker"
+   ]
+  },
+  "bomb_tower": {
+   "cost": 4,
+   "game_name": "BombTower",
+   "id": 27000004,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BombTower",
+     "unit": "bomb_tower"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "bomb_tower",
+    "bomb"
+   ]
+  },
+  "bomber": {
+   "cost": 2,
+   "game_name": "Bomber",
+   "id": 26000013,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Bomber",
+     "unit": "bomber"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "bomber"
+   ]
+  },
+  "boss_bandit": {
+   "cost": 6,
+   "game_name": "BossBandit",
+   "id": 26000103,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BossBandit",
+     "unit": "boss_bandit"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "boss_bandit"
+   ]
+  },
+  "bowler": {
+   "cost": 5,
+   "game_name": "Bowler",
+   "id": 26000034,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Bowler",
+     "unit": "bowler"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "bowler"
+   ]
+  },
+  "cannon": {
+   "cost": 3,
+   "game_name": "Cannon",
+   "id": 27000000,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Cannon",
+     "unit": "cannon"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "cannon"
+   ]
+  },
+  "cannon_cart": {
+   "cost": 5,
+   "game_name": "MovingCannon",
+   "id": 26000054,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "MovingCannon",
+     "unit": "cannon_cart"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "cannon_cart"
+   ]
+  },
+  "clone": {
+   "cost": 3,
+   "game_name": "Clone",
+   "id": 28000013,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 3.0,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "dark_prince": {
+   "cost": 4,
+   "game_name": "DarkPrince",
+   "id": 26000027,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "DarkPrince",
+     "unit": "dark_prince"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "dark_prince"
+   ]
+  },
+  "dart_goblin": {
+   "cost": 3,
+   "game_name": "BlowdartGoblin",
+   "id": 26000040,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BlowdartGoblin",
+     "unit": "dart_goblin"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "dart_goblin"
+   ]
+  },
+  "earthquake": {
+   "cost": 3,
+   "game_name": "Earthquake",
+   "id": 28000014,
+   "rarity": "rare",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 3.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "electro_dragon": {
+   "cost": 5,
+   "game_name": "ElectroDragon",
+   "id": 26000063,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ElectroDragon",
+     "unit": "electro_dragon"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "electro_dragon"
+   ]
+  },
+  "electro_giant": {
+   "cost": 7,
+   "game_name": "ElectroGiant",
+   "id": 26000085,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ElectroGiant",
+     "unit": "electro_giant"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "electro_giant"
+   ]
+  },
+  "electro_spirit": {
+   "cost": 1,
+   "game_name": "ElectroSpirit",
+   "id": 26000084,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ElectroSpirit",
+     "unit": "electro_spirit"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "electro_spirit"
+   ]
+  },
+  "electro_wizard": {
+   "cost": 4,
+   "game_name": "ElectroWizard",
+   "id": 26000042,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ElectroWizard",
+     "unit": "electro_wizard"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "electro_wizard"
+   ]
+  },
+  "elite_barbarians": {
+   "cost": 6,
+   "game_name": "AngryBarbarians",
+   "id": 26000043,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 2,
+     "game_name": "AngryBarbarian",
+     "unit": "elite_barbarian"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "elite_barbarian"
+   ]
+  },
+  "elixir_collector": {
+   "cost": 6,
+   "game_name": "Elixir Collector",
+   "id": 27000007,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ElixirCollector",
+     "unit": "elixir_collector"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "elixir_collector"
+   ]
+  },
+  "elixir_golem": {
+   "cost": 3,
+   "game_name": "ElixirGolem",
+   "id": 26000067,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ElixirGolem1",
+     "unit": "elixir_golem_large"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "elixir_golem_large",
+    "elixir_golem_medium",
+    "elixir_golem_small"
+   ]
+  },
+  "executioner": {
+   "cost": 5,
+   "game_name": "AxeMan",
+   "id": 26000045,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "AxeMan",
+     "unit": "executioner"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "executioner"
+   ]
+  },
+  "fire_spirit": {
+   "cost": 1,
+   "game_name": "FireSpirits",
+   "id": 26000031,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "FireSpirits",
+     "unit": "fire_spirit"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "fire_spirit"
+   ]
+  },
+  "fireball": {
+   "cost": 4,
+   "game_name": "Fireball",
+   "id": 28000000,
+   "rarity": "rare",
+   "spell": {
+    "crown_tower_damage_percent": 23,
+    "damage": 269,
+    "radius": 2.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "firecracker": {
+   "cost": 3,
+   "game_name": "Firecracker",
+   "id": 26000064,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Firecracker",
+     "unit": "firecracker"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "firecracker"
+   ]
+  },
+  "fisherman": {
+   "cost": 3,
+   "game_name": "Fisherman",
+   "id": 26000061,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Fisherman",
+     "unit": "fisherman"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "fisherman"
+   ]
+  },
+  "flying_machine": {
+   "cost": 4,
+   "game_name": "DartBarrell",
+   "id": 26000057,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "DartBarrell",
+     "unit": "flying_machine"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "flying_machine"
+   ]
+  },
+  "freeze": {
+   "cost": 4,
+   "game_name": "Freeze",
+   "id": 28000005,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": 26,
+    "damage": 58,
+    "radius": 3.0,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "furnace": {
+   "cost": 4,
+   "game_name": "FirespiritHut",
+   "id": 27000010,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Furnace_rework",
+     "unit": "furnace"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "furnace",
+    "fire_spirit"
+   ]
+  },
+  "giant": {
+   "cost": 5,
+   "game_name": "Giant",
+   "id": 26000003,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Giant",
+     "unit": "giant"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "giant"
+   ]
+  },
+  "giant_skeleton": {
+   "cost": 6,
+   "game_name": "GiantSkeleton",
+   "id": 26000020,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GiantSkeleton",
+     "unit": "giant_skeleton"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "giant_skeleton",
+    "bomb"
+   ]
+  },
+  "giant_snowball": {
+   "cost": 2,
+   "game_name": "Snowball",
+   "id": 28000017,
+   "rarity": "common",
+   "spell": {
+    "crown_tower_damage_percent": 25,
+    "damage": 70,
+    "radius": 2.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": [
+    "giant_snowball"
+   ]
+  },
+  "goblin_barrel": {
+   "cost": 3,
+   "game_name": "GoblinBarrel",
+   "id": 28000004,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 1.5,
+    "waves": 1
+   },
+   "summons": [
+    {
+     "count": 3,
+     "game_name": "BarrelGoblin",
+     "unit": "goblin"
+    }
+   ],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": [
+    "goblin"
+   ]
+  },
+  "goblin_cage": {
+   "cost": 4,
+   "game_name": "GoblinCage",
+   "id": 27000012,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GoblinCage",
+     "unit": "goblin_cage"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "goblin_cage",
+    "brawler"
+   ]
+  },
+  "goblin_curse": {
+   "cost": 2,
+   "game_name": "GoblinCurse",
+   "id": 28000024,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 3.0,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": [
+    "goblin"
+   ]
+  },
+  "goblin_demolisher": {
+   "cost": 4,
+   "game_name": "GoblinDemolisher",
+   "id": 26000095,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GoblinDemolisher",
+     "unit": "goblin_demolisher"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "goblin_demolisher"
+   ]
+  },
+  "goblin_drill": {
+   "cost": 4,
+   "game_name": "GoblinDrill",
+   "id": 27000013,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GoblinDrillDig",
+     "unit": "goblin_drill"
+    }
+   ],
+   "target_anywhere": true,
+   "type": "building",
+   "units": [
+    "goblin_drill",
+    "goblin"
+   ]
+  },
+  "goblin_gang": {
+   "cost": 3,
+   "game_name": "GoblinGang",
+   "id": 26000041,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 3,
+     "game_name": "Goblin_Stab",
+     "unit": "goblin"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "goblin",
+    "spear_goblin"
+   ]
+  },
+  "goblin_giant": {
+   "cost": 6,
+   "game_name": "GoblinGiant",
+   "id": 26000060,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GoblinGiant",
+     "unit": "goblin_giant"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "goblin_giant",
+    "spear_goblin",
+    "goblin"
+   ]
+  },
+  "goblin_hut": {
+   "cost": 4,
+   "game_name": "GoblinHut",
+   "id": 27000001,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GoblinHut_Rework",
+     "unit": "goblin_hut"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "goblin_hut",
+    "spear_goblin"
+   ]
+  },
+  "goblin_machine": {
+   "cost": 5,
+   "game_name": "GoblinMachine",
+   "id": 26000096,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GoblinMachine",
+     "unit": "goblin_machine"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "goblin_machine"
+   ]
+  },
+  "goblins": {
+   "cost": 2,
+   "game_name": "Goblins",
+   "id": 26000002,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 4,
+     "game_name": "Goblin_Stab",
+     "unit": "goblin"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "goblin"
+   ]
+  },
+  "goblinstein": {
+   "cost": 5,
+   "game_name": "Goblinstein",
+   "id": 26000099,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "goblinstein",
+     "unit": "goblinstein"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "goblinstein",
+    "goblinstein_doctor"
+   ]
+  },
+  "golden_knight": {
+   "cost": 4,
+   "game_name": "GoldenKnight",
+   "id": 26000074,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GoldenKnight",
+     "unit": "golden_knight"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "golden_knight"
+   ]
+  },
+  "golem": {
+   "cost": 8,
+   "game_name": "Golem",
+   "id": 26000009,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Golem",
+     "unit": "golem"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "golem",
+    "golemite"
+   ]
+  },
+  "graveyard": {
+   "cost": 5,
+   "game_name": "Graveyard",
+   "id": 28000010,
+   "rarity": "legendary",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 4.0,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": [
+    "skeleton"
+   ]
+  },
+  "guards": {
+   "cost": 3,
+   "game_name": "SkeletonWarriors",
+   "id": 26000025,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 3,
+     "game_name": "SkeletonWarrior",
+     "unit": "guard"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "guard"
+   ]
+  },
+  "heal_spirit": {
+   "cost": 1,
+   "game_name": "Heal",
+   "id": 28000016,
+   "rarity": "rare",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": null,
+    "waves": 1
+   },
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "HealSpirit",
+     "unit": "heal_spirit"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "spell",
+   "units": [
+    "heal_spirit"
+   ]
+  },
+  "hog_rider": {
+   "cost": 4,
+   "game_name": "HogRider",
+   "id": 26000021,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "HogRider",
+     "unit": "hog_rider"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "hog_rider"
+   ]
+  },
+  "hunter": {
+   "cost": 4,
+   "game_name": "Hunter",
+   "id": 26000044,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Hunter",
+     "unit": "hunter"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "hunter"
+   ]
+  },
+  "ice_golem": {
+   "cost": 2,
+   "game_name": "IceGolemite",
+   "id": 26000038,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "IceGolemite",
+     "unit": "ice_golem"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "ice_golem"
+   ]
+  },
+  "ice_spirit": {
+   "cost": 1,
+   "game_name": "IceSpirits",
+   "id": 26000030,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "IceSpirits",
+     "unit": "ice_spirit"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "ice_spirit"
+   ]
+  },
+  "ice_wizard": {
+   "cost": 3,
+   "game_name": "IceWizard",
+   "id": 26000023,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "IceWizard",
+     "unit": "ice_wizard"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "ice_wizard"
+   ]
+  },
+  "inferno_dragon": {
+   "cost": 4,
+   "game_name": "InfernoDragon",
+   "id": 26000037,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "InfernoDragon",
+     "unit": "inferno_dragon"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "inferno_dragon"
+   ]
+  },
+  "inferno_tower": {
+   "cost": 5,
+   "game_name": "InfernoTower",
+   "id": 27000003,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "InfernoTower",
+     "unit": "inferno_tower"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "inferno_tower"
+   ]
+  },
+  "knight": {
+   "cost": 3,
+   "game_name": "Knight",
+   "id": 26000000,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Knight",
+     "unit": "knight"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "knight"
+   ]
+  },
+  "lava_hound": {
+   "cost": 7,
+   "game_name": "LavaHound",
+   "id": 26000029,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "LavaHound",
+     "unit": "lava_hound"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "lava_hound",
+    "lava_pup"
+   ]
+  },
+  "lightning": {
+   "cost": 6,
+   "game_name": "Lightning",
+   "id": 28000007,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": 25,
+    "damage": 413,
+    "radius": 3.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "little_prince": {
+   "cost": 3,
+   "game_name": "LittlePrince",
+   "id": 26000093,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "LittlePrince",
+     "unit": "little_prince"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "little_prince",
+    "royal_guardian"
+   ]
+  },
+  "lumberjack": {
+   "cost": 4,
+   "game_name": "RageBarbarian",
+   "id": 26000035,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "RageBarbarian",
+     "unit": "lumberjack"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "lumberjack"
+   ]
+  },
+  "magic_archer": {
+   "cost": 4,
+   "game_name": "EliteArcher",
+   "id": 26000062,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "EliteArcher",
+     "unit": "magic_archer"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "magic_archer"
+   ]
+  },
+  "mega_knight": {
+   "cost": 7,
+   "game_name": "MegaKnight",
+   "id": 26000055,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "MegaKnight",
+     "unit": "mega_knight"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "mega_knight"
+   ]
+  },
+  "mega_minion": {
+   "cost": 3,
+   "game_name": "MegaMinion",
+   "id": 26000039,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "MegaMinion",
+     "unit": "mega_minion"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "mega_minion"
+   ]
+  },
+  "mighty_miner": {
+   "cost": 4,
+   "game_name": "MightyMiner",
+   "id": 26000065,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "MightyMiner",
+     "unit": "mighty_miner"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "mighty_miner",
+    "bomb"
+   ]
+  },
+  "miner": {
+   "cost": 3,
+   "game_name": "Miner",
+   "id": 26000032,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Miner",
+     "unit": "miner"
+    }
+   ],
+   "target_anywhere": true,
+   "type": "troop",
+   "units": [
+    "miner"
+   ]
+  },
+  "minion_horde": {
+   "cost": 5,
+   "game_name": "MinionHorde",
+   "id": 26000022,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 6,
+     "game_name": "Minion",
+     "unit": "minion"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "minion"
+   ]
+  },
+  "minions": {
+   "cost": 3,
+   "game_name": "Minions",
+   "id": 26000005,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 3,
+     "game_name": "Minion",
+     "unit": "minion"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "minion"
+   ]
+  },
+  "minipekka": {
+   "cost": 4,
+   "game_name": "MiniPekka",
+   "id": 26000018,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "MiniPekka",
+     "unit": "minipekka"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "minipekka"
+   ]
+  },
+  "mirror": {
+   "cost": 1,
+   "game_name": "Mirror",
+   "id": 28000006,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": null,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "monk": {
+   "cost": 5,
+   "game_name": "Monk",
+   "id": 26000077,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Monk",
+     "unit": "monk"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "monk"
+   ]
+  },
+  "mortar": {
+   "cost": 4,
+   "game_name": "Mortar",
+   "id": 27000002,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Mortar",
+     "unit": "mortar"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "mortar",
+    "goblin"
+   ]
+  },
+  "mother_witch": {
+   "cost": 4,
+   "game_name": "WitchMother",
+   "id": 26000083,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "WitchMother",
+     "unit": "mother_witch"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "mother_witch",
+    "hog"
+   ]
+  },
+  "musketeer": {
+   "cost": 4,
+   "game_name": "Musketeer",
+   "id": 26000014,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Musketeer",
+     "unit": "musketeer"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "musketeer"
+   ]
+  },
+  "night_witch": {
+   "cost": 4,
+   "game_name": "DarkWitch",
+   "id": 26000048,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "DarkWitch",
+     "unit": "night_witch"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "night_witch",
+    "bat"
+   ]
+  },
+  "pekka": {
+   "cost": 7,
+   "game_name": "Pekka",
+   "id": 26000004,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Pekka",
+     "unit": "pekka"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "pekka"
+   ]
+  },
+  "phoenix": {
+   "cost": 4,
+   "game_name": "Phoenix",
+   "id": 26000087,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Phoenix",
+     "unit": "phoenix_large"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "phoenix_large",
+    "phoenix_egg",
+    "phoenix_small"
+   ]
+  },
+  "poison": {
+   "cost": 4,
+   "game_name": "Poison",
+   "id": 28000009,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 3.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "prince": {
+   "cost": 5,
+   "game_name": "Prince",
+   "id": 26000016,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Prince",
+     "unit": "prince"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "prince"
+   ]
+  },
+  "princess": {
+   "cost": 3,
+   "game_name": "Princess",
+   "id": 26000026,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Princess",
+     "unit": "princess"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "princess"
+   ]
+  },
+  "rage": {
+   "cost": 2,
+   "game_name": "Rage",
+   "id": 28000002,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 3.0,
+    "waves": 1
+   },
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "RageBottle",
+     "unit": null
+    }
+   ],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "ram_rider": {
+   "cost": 5,
+   "game_name": "RamRider",
+   "id": 26000051,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Ram",
+     "unit": "ram_rider"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "ram_rider"
+   ]
+  },
+  "rascals": {
+   "cost": 5,
+   "game_name": "Rascals",
+   "id": 26000053,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "RascalBoy",
+     "unit": "rascal_boy"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "rascal_boy",
+    "rascal_girl"
+   ]
+  },
+  "rocket": {
+   "cost": 6,
+   "game_name": "Rocket",
+   "id": 28000003,
+   "rarity": "rare",
+   "spell": {
+    "crown_tower_damage_percent": 23,
+    "damage": 580,
+    "radius": 2.0,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "royal_delivery": {
+   "cost": 3,
+   "game_name": "RoyalDelivery",
+   "id": 28000018,
+   "rarity": "common",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": 150,
+    "radius": 3.0,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": false,
+   "type": "spell",
+   "units": [
+    "royal_recruit"
+   ]
+  },
+  "royal_ghost": {
+   "cost": 3,
+   "game_name": "Ghost",
+   "id": 26000050,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Ghost",
+     "unit": "royal_ghost"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "royal_ghost"
+   ]
+  },
+  "royal_giant": {
+   "cost": 6,
+   "game_name": "RoyalGiant",
+   "id": 26000024,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "RoyalGiant",
+     "unit": "royal_giant"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "royal_giant"
+   ]
+  },
+  "royal_hogs": {
+   "cost": 5,
+   "game_name": "RoyalHogs",
+   "id": 26000059,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 4,
+     "game_name": "RoyalHog",
+     "unit": "royal_hog"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "royal_hog"
+   ]
+  },
+  "royal_recruits": {
+   "cost": 7,
+   "game_name": "RoyalRecruits",
+   "id": 26000047,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 6,
+     "game_name": "Recruit",
+     "unit": "royal_recruit"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "royal_recruit"
+   ]
+  },
+  "rune_giant": {
+   "cost": 4,
+   "game_name": "GiantBuffer",
+   "id": 26000101,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "GiantBuffer",
+     "unit": "rune_giant"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "rune_giant"
+   ]
+  },
+  "skeleton_army": {
+   "cost": 3,
+   "game_name": "SkeletonArmy",
+   "id": 26000012,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 15,
+     "game_name": "Skeleton",
+     "unit": "skeleton"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "skeleton"
+   ]
+  },
+  "skeleton_barrel": {
+   "cost": 3,
+   "game_name": "SkeletonBalloon",
+   "id": 26000056,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "SkeletonBalloon",
+     "unit": "skeleton_barrel"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "skeleton_barrel",
+    "skeleton"
+   ]
+  },
+  "skeleton_dragons": {
+   "cost": 4,
+   "game_name": "SkeletonDragons",
+   "id": 26000080,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 2,
+     "game_name": "SkeletonDragon",
+     "unit": "skeleton_dragon"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "skeleton_dragon"
+   ]
+  },
+  "skeleton_king": {
+   "cost": 4,
+   "game_name": "SkeletonKing",
+   "id": 26000069,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "SkeletonKing",
+     "unit": "skeleton_king"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "skeleton_king",
+    "skeleton"
+   ]
+  },
+  "skeletons": {
+   "cost": 1,
+   "game_name": "Skeletons",
+   "id": 26000010,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 3,
+     "game_name": "Skeleton",
+     "unit": "skeleton"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "skeleton"
+   ]
+  },
+  "sparky": {
+   "cost": 6,
+   "game_name": "ZapMachine",
+   "id": 26000033,
+   "rarity": "legendary",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ZapMachine",
+     "unit": "sparky"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "sparky"
+   ]
+  },
+  "spear_goblins": {
+   "cost": 2,
+   "game_name": "SpearGoblins",
+   "id": 26000019,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 3,
+     "game_name": "SpearGoblin",
+     "unit": "spear_goblin"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "spear_goblin"
+   ]
+  },
+  "spirit_empress": {
+   "cost": 6,
+   "game_name": "MergeMaiden",
+   "id": 28000025,
+   "rarity": "legendary",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": null,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": false,
+   "type": "spell",
+   "units": [
+    "spirit_empress_mounted",
+    "spirit_empress"
+   ]
+  },
+  "suspicious_bush": {
+   "cost": 2,
+   "game_name": "SuspiciousBush",
+   "id": 26000097,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "SuspiciousBush",
+     "unit": "suspicious_bush"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "suspicious_bush",
+    "goblin"
+   ]
+  },
+  "tesla": {
+   "cost": 4,
+   "game_name": "Tesla",
+   "id": 27000006,
+   "rarity": "common",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Tesla",
+     "unit": "tesla"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "tesla"
+   ]
+  },
+  "the_log": {
+   "cost": 2,
+   "game_name": "Log",
+   "id": 28000011,
+   "rarity": "legendary",
+   "spell": {
+    "crown_tower_damage_percent": 13,
+    "damage": 105,
+    "radius": 1.95,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": false,
+   "type": "spell",
+   "units": []
+  },
+  "three_musketeers": {
+   "cost": 9,
+   "game_name": "ThreeMusketeers",
+   "id": 26000028,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "ThreeMusketeer_Rework_Character_1",
+     "unit": "musketeer"
+    },
+    {
+     "count": 1,
+     "game_name": "ThreeMusketeer_Rework_Character_2",
+     "unit": "musketeer"
+    },
+    {
+     "count": 1,
+     "game_name": "ThreeMusketeer_Rework_Character_3",
+     "unit": "musketeer"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "musketeer"
+   ]
+  },
+  "tombstone": {
+   "cost": 3,
+   "game_name": "Tombstone",
+   "id": 27000009,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Tombstone",
+     "unit": "tombstone"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "tombstone",
+    "skeleton"
+   ]
+  },
+  "tornado": {
+   "cost": 3,
+   "game_name": "Tornado",
+   "id": 28000012,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 5.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "valkyrie": {
+   "cost": 4,
+   "game_name": "Valkyrie",
+   "id": 26000011,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Valkyrie",
+     "unit": "valkyrie"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "valkyrie"
+   ]
+  },
+  "vines": {
+   "cost": 3,
+   "game_name": "Vines",
+   "id": 28000026,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 2.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "void": {
+   "cost": 5,
+   "game_name": "DarkMagic",
+   "id": 28000023,
+   "rarity": "epic",
+   "spell": {
+    "crown_tower_damage_percent": null,
+    "damage": null,
+    "radius": 2.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "wall_breakers": {
+   "cost": 2,
+   "game_name": "Wallbreakers",
+   "id": 26000058,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 2,
+     "game_name": "Wallbreaker",
+     "unit": "wall_breaker"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "wall_breaker"
+   ]
+  },
+  "witch": {
+   "cost": 5,
+   "game_name": "Witch",
+   "id": 26000007,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Witch",
+     "unit": "witch"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "witch",
+    "skeleton"
+   ]
+  },
+  "wizard": {
+   "cost": 5,
+   "game_name": "Wizard",
+   "id": 26000017,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Wizard",
+     "unit": "wizard"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "wizard"
+   ]
+  },
+  "x_bow": {
+   "cost": 6,
+   "game_name": "Xbow",
+   "id": 27000008,
+   "rarity": "epic",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "Xbow",
+     "unit": "x_bow"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "building",
+   "units": [
+    "x_bow"
+   ]
+  },
+  "zap": {
+   "cost": 2,
+   "game_name": "Zap",
+   "id": 28000008,
+   "rarity": "common",
+   "spell": {
+    "crown_tower_damage_percent": 25,
+    "damage": 75,
+    "radius": 2.5,
+    "waves": 1
+   },
+   "summons": [],
+   "target_anywhere": true,
+   "type": "spell",
+   "units": []
+  },
+  "zappies": {
+   "cost": 4,
+   "game_name": "MiniSparkys",
+   "id": 26000052,
+   "rarity": "rare",
+   "summons": [
+    {
+     "count": 3,
+     "game_name": "MiniZapMachine",
+     "unit": "zappy"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "zappy"
+   ]
+  }
+ },
+ "elixir": {
+  "max": 10,
+  "phases": [
+   {
+    "from": 0,
+    "seconds_per_elixir": 2.8,
+    "to": 120
+   },
+   {
+    "from": 120,
+    "seconds_per_elixir": 1.4,
+    "to": 240
+   },
+   {
+    "from": 240,
+    "seconds_per_elixir": 0.93,
+    "to": 300
+   }
+  ],
+  "sections": [
+   {
+    "length": 180,
+    "type": "normal"
+   },
+   {
+    "length": 120,
+    "type": "overtime"
+   }
+  ],
+  "starting": 6
+ },
+ "level_scaling": "A stat at level L is the level-1 value times multipliers[L - 1] / 100, rounded down.",
+ "multipliers": [
+  100,
+  110,
+  121,
+  133,
+  146,
+  160,
+  176,
+  193,
+  212,
+  233,
+  256,
+  281,
+  309,
+  339,
+  372,
+  409,
+  450,
+  495,
+  545,
+  600
+ ],
+ "rarities": {
+  "champion": {
+   "min_level": 11
+  },
+  "common": {
+   "min_level": 1
+  },
+  "epic": {
+   "min_level": 6
+  },
+  "experimental": {
+   "min_level": 9
+  },
+  "legendary": {
+   "min_level": 9
+  },
+  "rare": {
+   "min_level": 3
+  }
+ },
+ "source": "Clash Royale's logic files, exported by the research project's game_data/export_game_data.py",
+ "towers": {
+  "king": {
+   "damage_level_1": 50,
+   "game_name": "KingTower",
+   "hit_speed": 1.0,
+   "hitpoints_level_1": 2400,
+   "range": 7.0
+  },
+  "princess": {
+   "damage_level_1": 50,
+   "game_name": "PrincessTower",
+   "hit_speed": 0.8,
+   "hitpoints_level_1": 1400,
+   "range": 7.5
+  }
+ },
+ "units": {
+  "archer": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 44,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": false,
+   "game_name": "Archer",
+   "hit_speed": 0.9,
+   "hitpoints": 119,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "archer_queen": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 91,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.9,
+   "flying": false,
+   "game_name": "ArcherQueen",
+   "hit_speed": 1.2,
+   "hitpoints": 391,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "baby_dragon": {
+   "area_damage_radius": 1.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 66,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": true,
+   "game_name": "BabyDragon",
+   "hit_speed": 1.5,
+   "hitpoints": 450,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 3.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "balloon": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 250,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "BalloonBomb",
+    "unit": "bomb"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 1.8,
+   "flying": true,
+   "game_name": "Balloon",
+   "hit_speed": 2.0,
+   "hitpoints": 655,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 0.1,
+   "shield_hitpoints": null,
+   "sight_range": 7.7,
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "bandit": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 76,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.6,
+   "flying": false,
+   "game_name": "Assassin",
+   "hit_speed": 1.0,
+   "hitpoints": 354,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 0.75,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "barbarian": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 75,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.0,
+   "flying": false,
+   "game_name": "Barbarian",
+   "hit_speed": 1.4,
+   "hitpoints": 280,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 0.7,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "barbarian_hut": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 1.0,
+   "damage": null,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "Barbarian",
+    "unit": "barbarian"
+   },
+   "deploy_time": 1.0,
+   "first_hit": null,
+   "flying": false,
+   "game_name": "BarbarianHut",
+   "hit_speed": 10.0,
+   "hitpoints": 455,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": null,
+   "shield_hitpoints": null,
+   "sight_range": null,
+   "spawns": {
+    "count": 3,
+    "game_name": "Barbarian",
+    "interval": 14.0,
+    "unit": "barbarian"
+   },
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "bat": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 32,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.6,
+   "flying": true,
+   "game_name": "Bat",
+   "hit_speed": 1.2,
+   "hitpoints": 32,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "battle_healer": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 105,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.6,
+   "flying": false,
+   "game_name": "BattleHealer",
+   "hit_speed": 2.0,
+   "hitpoints": 750,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "battle_ram": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 112,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 2,
+    "game_name": "Barbarian",
+    "unit": "barbarian"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 0.35,
+   "flying": false,
+   "game_name": "BattleRam",
+   "hit_speed": 0.4,
+   "hitpoints": 378,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 0.5,
+   "shield_hitpoints": null,
+   "sight_range": 6.5,
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "berserker": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.45,
+   "damage": null,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 0.6,
+   "hitpoints": 350,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "bomb": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.45,
+   "damage": null,
+   "death_damage": null,
+   "deploy_time": 3.0,
+   "first_hit": null,
+   "flying": false,
+   "game_name": "GiantSkeletonBomb",
+   "hit_speed": null,
+   "hitpoints": null,
+   "lifetime": null,
+   "mass": null,
+   "projectile": false,
+   "range": null,
+   "shield_hitpoints": null,
+   "sight_range": null,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "bomb_tower": {
+   "area_damage_radius": 1.5,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.6,
+   "damage": 87,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "BombTowerBomb",
+    "unit": "bomb"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 1.3,
+   "flying": false,
+   "game_name": "BombTower",
+   "hit_speed": 1.8,
+   "hitpoints": 530,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": 6.0,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "bomber": {
+   "area_damage_radius": 1.5,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 83,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.6,
+   "flying": false,
+   "game_name": "Bomber",
+   "hit_speed": 1.8,
+   "hitpoints": 119,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 4.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "boss_bandit": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 96,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.1,
+   "hitpoints": 1025,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "bowler": {
+   "area_damage_radius": 1.8,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 113,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 2.0,
+   "flying": false,
+   "game_name": "Bowler",
+   "hit_speed": 2.5,
+   "hitpoints": 813,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 4.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 45,
+   "targets_only_buildings": false
+  },
+  "brawler": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 132,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.9,
+   "flying": false,
+   "game_name": "GoblinBrawler",
+   "hit_speed": 1.1,
+   "hitpoints": 438,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "cannon": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.6,
+   "damage": 79,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.1,
+   "flying": false,
+   "game_name": "Cannon",
+   "hit_speed": 1.0,
+   "hitpoints": 322,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "cannon_cart": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 79,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 0.9,
+   "hitpoints": 707,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "dark_prince": {
+   "area_damage_radius": 1.1,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 104,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.0,
+   "flying": false,
+   "game_name": "DarkPrince",
+   "hit_speed": 1.4,
+   "hitpoints": 469,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": 94,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "dart_goblin": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 56,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.45,
+   "flying": false,
+   "game_name": "BlowdartGoblin",
+   "hit_speed": 0.8,
+   "hitpoints": 102,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 6.5,
+   "shield_hitpoints": null,
+   "sight_range": 7.0,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "electro_dragon": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 75,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.6,
+   "flying": true,
+   "game_name": "ElectroDragon",
+   "hit_speed": 2.1,
+   "hitpoints": 410,
+   "lifetime": null,
+   "mass": 7,
+   "projectile": false,
+   "range": 3.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "electro_giant": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 72,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.8,
+   "flying": false,
+   "game_name": "ElectroGiant",
+   "hit_speed": 1.8,
+   "hitpoints": 1544,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "electro_spirit": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.4,
+   "damage": 39,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.1,
+   "flying": false,
+   "game_name": "ElectroSpirit",
+   "hit_speed": 0.3,
+   "hitpoints": 84,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 2.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "electro_wizard": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 46,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": false,
+   "game_name": "ElectroWizard",
+   "hit_speed": 1.8,
+   "hitpoints": 279,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "elite_barbarian": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 150,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.9,
+   "flying": false,
+   "game_name": "AngryBarbarian",
+   "hit_speed": 1.4,
+   "hitpoints": 524,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "elixir_collector": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": false,
+   "building": true,
+   "collision_radius": 1.0,
+   "damage": null,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": null,
+   "flying": false,
+   "game_name": "ElixirCollector",
+   "hit_speed": null,
+   "hitpoints": 418,
+   "lifetime": 110.0,
+   "mass": null,
+   "projectile": false,
+   "range": null,
+   "shield_hitpoints": null,
+   "sight_range": null,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "elixir_golem_large": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 99,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 2,
+    "game_name": "ElixirGolem2",
+    "unit": "elixir_golem_medium"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 0.3,
+   "flying": false,
+   "game_name": "ElixirGolem1",
+   "hit_speed": 1.1,
+   "hitpoints": 613,
+   "lifetime": null,
+   "mass": 15,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "elixir_golem_medium": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 50,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 2,
+    "game_name": "ElixirGolem4",
+    "unit": "elixir_golem_small"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 0.3,
+   "flying": false,
+   "game_name": "ElixirGolem2",
+   "hit_speed": 1.1,
+   "hitpoints": 298,
+   "lifetime": null,
+   "mass": 10,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "elixir_golem_small": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.4,
+   "damage": 25,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.3,
+   "flying": false,
+   "game_name": "ElixirGolem4",
+   "hit_speed": 1.1,
+   "hitpoints": 141,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 90,
+   "targets_only_buildings": true
+  },
+  "executioner": {
+   "area_damage_radius": 1.0,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 70,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": false,
+   "game_name": "AxeMan",
+   "hit_speed": 0.9,
+   "hitpoints": 500,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 4.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "fire_spirit": {
+   "area_damage_radius": 2.3,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.4,
+   "damage": 84,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.1,
+   "flying": false,
+   "game_name": "FireSpirits",
+   "hit_speed": 0.3,
+   "hitpoints": 84,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 2.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "firecracker": {
+   "area_damage_radius": 0.4,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 25,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 2.35,
+   "flying": false,
+   "game_name": "Firecracker",
+   "hit_speed": 3.0,
+   "hitpoints": 119,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 6.0,
+   "shield_hitpoints": null,
+   "sight_range": 8.0,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "fisherman": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 76,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": false,
+   "game_name": "Fisherman",
+   "hit_speed": 1.3,
+   "hitpoints": 340,
+   "lifetime": null,
+   "mass": 10,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "flying_machine": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 70,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.6,
+   "flying": true,
+   "game_name": "DartBarrell",
+   "hit_speed": 1.1,
+   "hitpoints": 240,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 6.0,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "furnace": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 70,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.7,
+   "hitpoints": 284,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "giant": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 99,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.0,
+   "flying": false,
+   "game_name": "Giant",
+   "hit_speed": 1.5,
+   "hitpoints": 1550,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "giant_skeleton": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 108,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "GiantSkeletonBomb",
+    "unit": "bomb"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 1.0,
+   "flying": false,
+   "game_name": "GiantSkeleton",
+   "hit_speed": 1.3,
+   "hitpoints": 1313,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 5.0,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "giant_snowball": {
+   "area_damage_radius": 2.5,
+   "attacks_air": false,
+   "attacks_ground": false,
+   "building": false,
+   "collision_radius": null,
+   "damage": 70,
+   "death_damage": null,
+   "deploy_time": null,
+   "first_hit": null,
+   "flying": false,
+   "game_name": "SnowballSpell",
+   "hit_speed": null,
+   "hitpoints": null,
+   "lifetime": null,
+   "mass": null,
+   "projectile": true,
+   "range": null,
+   "shield_hitpoints": null,
+   "sight_range": null,
+   "speed": 800,
+   "targets_only_buildings": false
+  },
+  "goblin": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 49,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "Goblin",
+   "hit_speed": 1.1,
+   "hitpoints": 79,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 0.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "goblin_cage": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 1.0,
+   "damage": null,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "GoblinBrawler",
+    "unit": "brawler"
+   },
+   "deploy_time": 1.0,
+   "first_hit": null,
+   "flying": false,
+   "game_name": "GoblinCage",
+   "hit_speed": 10.0,
+   "hitpoints": 305,
+   "lifetime": 20.0,
+   "mass": null,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 20.0,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "goblin_demolisher": {
+   "area_damage_radius": 1.5,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 73,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.6,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.1,
+   "hitpoints": 508,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "goblin_drill": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.5,
+   "damage": null,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 2,
+    "game_name": "Goblin",
+    "unit": "goblin"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 0.2,
+   "flying": false,
+   "game_name": "GoblinDrill",
+   "hit_speed": 1.1,
+   "hitpoints": 513,
+   "lifetime": 10.0,
+   "mass": null,
+   "projectile": false,
+   "range": 2.0,
+   "shield_hitpoints": null,
+   "sight_range": 2.0,
+   "spawns": {
+    "count": 1,
+    "game_name": "Goblin",
+    "interval": 3.0,
+    "unit": "goblin"
+   },
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "goblin_giant": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 69,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "GoblinGiant",
+   "hit_speed": 1.5,
+   "hitpoints": 1215,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "spawns": {
+    "count": 2,
+    "game_name": "SpearGoblinGiant",
+    "interval": null,
+    "unit": null
+   },
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "goblin_hut": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 1.0,
+   "damage": null,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "SpearGoblin",
+    "unit": "spear_goblin"
+   },
+   "deploy_time": 1.0,
+   "first_hit": null,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 10.0,
+   "hitpoints": 461,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": 6.0,
+   "shield_hitpoints": null,
+   "sight_range": null,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "goblin_machine": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 91,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.2,
+   "hitpoints": 885,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "goblinstein": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 50,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.5,
+   "hitpoints": 875,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "goblinstein_doctor": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 53,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.3,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.8,
+   "hitpoints": 282,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "golden_knight": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.8,
+   "damage": 66,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "GoldenKnight",
+   "hit_speed": 0.9,
+   "hitpoints": 703,
+   "lifetime": null,
+   "mass": 10,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "golem": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 122,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 2,
+    "game_name": "Golemite",
+    "unit": "golemite"
+   },
+   "deploy_time": 3.0,
+   "first_hit": 1.5,
+   "flying": false,
+   "game_name": "Golem",
+   "hit_speed": 2.5,
+   "hitpoints": 2000,
+   "lifetime": null,
+   "mass": 20,
+   "projectile": false,
+   "range": 0.75,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "golemite": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 33,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.5,
+   "flying": false,
+   "game_name": "Golemite",
+   "hit_speed": 2.5,
+   "hitpoints": 406,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 0.25,
+   "shield_hitpoints": null,
+   "sight_range": 7.0,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "guard": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 46,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.5,
+   "flying": false,
+   "game_name": "SkeletonWarrior",
+   "hit_speed": 1.0,
+   "hitpoints": 32,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": 100,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "heal_spirit": {
+   "area_damage_radius": 1.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.4,
+   "damage": 43,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.1,
+   "flying": false,
+   "game_name": "HealSpirit",
+   "hit_speed": 0.3,
+   "hitpoints": 84,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 2.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "hog": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 21,
+   "death_damage": null,
+   "deploy_time": 0.2,
+   "first_hit": 0.95,
+   "flying": false,
+   "game_name": "VoodooHog",
+   "hit_speed": 1.2,
+   "hitpoints": 246,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 0.75,
+   "shield_hitpoints": null,
+   "sight_range": 9.5,
+   "speed": 120,
+   "targets_only_buildings": true
+  },
+  "hog_rider": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 124,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.0,
+   "flying": false,
+   "game_name": "HogRider",
+   "hit_speed": 1.6,
+   "hitpoints": 663,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 9.5,
+   "speed": 120,
+   "targets_only_buildings": true
+  },
+  "hunter": {
+   "area_damage_radius": 0.07,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 33,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.5,
+   "flying": false,
+   "game_name": "Hunter",
+   "hit_speed": 2.2,
+   "hitpoints": 346,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 4.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "ice_golem": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.7,
+   "damage": 33,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.5,
+   "flying": false,
+   "game_name": "IceGolemite",
+   "hit_speed": 2.5,
+   "hitpoints": 480,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 0.75,
+   "shield_hitpoints": null,
+   "sight_range": 7.0,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "ice_spirit": {
+   "area_damage_radius": 1.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.4,
+   "damage": 43,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.1,
+   "flying": false,
+   "game_name": "IceSpirits",
+   "hit_speed": 0.3,
+   "hitpoints": 84,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 2.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "ice_wizard": {
+   "area_damage_radius": 1.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 35,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": false,
+   "game_name": "IceWizard",
+   "hit_speed": 1.7,
+   "hitpoints": 269,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "inferno_dragon": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 14,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": true,
+   "game_name": "InfernoDragon",
+   "hit_speed": 0.4,
+   "hitpoints": 506,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 3.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "inferno_tower": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.6,
+   "damage": 17,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": false,
+   "game_name": "InfernoTower",
+   "hit_speed": 0.4,
+   "hitpoints": 683,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": 6.0,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "knight": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 79,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "Knight",
+   "hit_speed": 1.2,
+   "hitpoints": 690,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "lava_hound": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 28,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 6,
+    "game_name": "LavaPups",
+    "unit": "lava_pup"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 0.5,
+   "flying": true,
+   "game_name": "LavaHound",
+   "hit_speed": 1.5,
+   "hitpoints": 1399,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 3.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "lava_pup": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.45,
+   "damage": 32,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": true,
+   "game_name": "LavaPups",
+   "hit_speed": 1.7,
+   "hitpoints": 84,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "little_prince": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 41,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.8,
+   "flying": false,
+   "game_name": "LittlePrince",
+   "hit_speed": 1.2,
+   "hitpoints": 273,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "lumberjack": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 100,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": false,
+   "game_name": "RageBarbarian",
+   "hit_speed": 0.8,
+   "hitpoints": 501,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 0.7,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "magic_archer": {
+   "area_damage_radius": 0.25,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 53,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": false,
+   "game_name": "EliteArcher",
+   "hit_speed": 1.1,
+   "hitpoints": 207,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 7.0,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "mega_knight": {
+   "area_damage_radius": 1.3,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 105,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": false,
+   "game_name": "MegaKnight",
+   "hit_speed": 1.7,
+   "hitpoints": 1560,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "mega_minion": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 122,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.1,
+   "flying": true,
+   "game_name": "MegaMinion",
+   "hit_speed": 1.5,
+   "hitpoints": 327,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "mighty_miner": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 17,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "MightyMiner",
+   "hit_speed": 0.4,
+   "hitpoints": 879,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "miner": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 76,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.8,
+   "flying": false,
+   "game_name": "Miner",
+   "hit_speed": 1.3,
+   "hitpoints": 473,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "minion": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 42,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": true,
+   "game_name": "Minion",
+   "hit_speed": 1.2,
+   "hitpoints": 90,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 2.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "minipekka": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.45,
+   "damage": 295,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.1,
+   "flying": false,
+   "game_name": "MiniPekka",
+   "hit_speed": 1.6,
+   "hitpoints": 543,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "monk": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 55,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.6,
+   "flying": false,
+   "game_name": "Monk",
+   "hit_speed": 0.8,
+   "hitpoints": 865,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "mortar": {
+   "area_damage_radius": 2.0,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.6,
+   "damage": 104,
+   "death_damage": null,
+   "deploy_time": 3.5,
+   "first_hit": 3.7,
+   "flying": false,
+   "game_name": "Mortar",
+   "hit_speed": 4.7,
+   "hitpoints": 535,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": 11.5,
+   "shield_hitpoints": null,
+   "sight_range": 11.5,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "mother_witch": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 52,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "WitchMother",
+   "hit_speed": 1.0,
+   "hitpoints": 207,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "musketeer": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 85,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.3,
+   "flying": false,
+   "game_name": "Musketeer",
+   "hit_speed": 1.0,
+   "hitpoints": 282,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 6.0,
+   "shield_hitpoints": null,
+   "sight_range": 6.0,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "night_witch": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 123,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "Bat",
+    "unit": "bat"
+   },
+   "deploy_time": 1.0,
+   "first_hit": 0.55,
+   "flying": false,
+   "game_name": "DarkWitch",
+   "hit_speed": 1.3,
+   "hitpoints": 354,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "spawns": {
+    "count": 2,
+    "game_name": "Bat",
+    "interval": 5.0,
+    "unit": "bat"
+   },
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "pekka": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 329,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.3,
+   "flying": false,
+   "game_name": "Pekka",
+   "hit_speed": 1.8,
+   "hitpoints": 1469,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.0,
+   "speed": 45,
+   "targets_only_buildings": false
+  },
+  "phoenix_egg": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": null,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.5,
+   "flying": false,
+   "game_name": "PhoenixEgg",
+   "hit_speed": 1.0,
+   "hitpoints": 124,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "spawns": {
+    "count": 1,
+    "game_name": "PhoenixNoRespawn",
+    "interval": 4.3,
+    "unit": "phoenix_small"
+   },
+   "speed": 40,
+   "targets_only_buildings": false
+  },
+  "phoenix_large": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 85,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": true,
+   "game_name": "Phoenix",
+   "hit_speed": 1.0,
+   "hitpoints": 411,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "phoenix_small": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 85,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": true,
+   "game_name": "Phoenix",
+   "hit_speed": 1.0,
+   "hitpoints": 411,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "prince": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 153,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.9,
+   "flying": false,
+   "game_name": "Prince",
+   "hit_speed": 1.4,
+   "hitpoints": 750,
+   "lifetime": null,
+   "mass": 6,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "princess": {
+   "area_damage_radius": 2.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": null,
+   "death_damage": null,
+   "deploy_time": 1.2,
+   "first_hit": 2.7,
+   "flying": false,
+   "game_name": "Princess",
+   "hit_speed": 3.0,
+   "hitpoints": 102,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 9.0,
+   "shield_hitpoints": null,
+   "sight_range": 9.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "ram_rider": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 106,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.1,
+   "flying": false,
+   "game_name": "Ram",
+   "hit_speed": 1.7,
+   "hitpoints": 690,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "spawns": {
+    "count": 1,
+    "game_name": "RamRider",
+    "interval": null,
+    "unit": null
+   },
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "rascal_boy": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 85,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.1,
+   "flying": false,
+   "game_name": "RascalBoy",
+   "hit_speed": 1.5,
+   "hitpoints": 716,
+   "lifetime": null,
+   "mass": 10,
+   "projectile": false,
+   "range": 0.8,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "rascal_girl": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 49,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.5,
+   "flying": false,
+   "game_name": "RascalGirl",
+   "hit_speed": 1.0,
+   "hitpoints": 102,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "royal_ghost": {
+   "area_damage_radius": 1.0,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 103,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.2,
+   "flying": false,
+   "game_name": "Ghost",
+   "hit_speed": 1.8,
+   "hitpoints": 450,
+   "lifetime": null,
+   "mass": 3,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "royal_giant": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 120,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.9,
+   "flying": false,
+   "game_name": "RoyalGiant",
+   "hit_speed": 1.8,
+   "hitpoints": 1236,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 45,
+   "targets_only_buildings": true
+  },
+  "royal_guardian": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.8,
+   "damage": 91,
+   "death_damage": null,
+   "deploy_time": 0.3,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "ChampionGuard",
+   "hit_speed": 1.2,
+   "hitpoints": 625,
+   "lifetime": null,
+   "mass": 10,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "royal_hog": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 29,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.8,
+   "flying": false,
+   "game_name": "RoyalHog",
+   "hit_speed": 1.2,
+   "hitpoints": 327,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 0.75,
+   "shield_hitpoints": null,
+   "sight_range": 9.5,
+   "speed": 120,
+   "targets_only_buildings": true
+  },
+  "royal_recruit": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 52,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.8,
+   "flying": false,
+   "game_name": "Recruit",
+   "hit_speed": 1.3,
+   "hitpoints": 214,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": 94,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "rune_giant": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.75,
+   "damage": 60,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.0,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.5,
+   "hitpoints": 1100,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "skeleton": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 32,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.6,
+   "flying": false,
+   "game_name": "Skeleton",
+   "hit_speed": 1.1,
+   "hitpoints": 32,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 0.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "skeleton_barrel": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": null,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 1,
+    "game_name": "SkeletonContainerNew",
+    "unit": null
+   },
+   "deploy_time": 1.0,
+   "first_hit": 0.2,
+   "flying": true,
+   "game_name": "SkeletonBalloon",
+   "hit_speed": 0.3,
+   "hitpoints": 208,
+   "lifetime": null,
+   "mass": 7,
+   "projectile": false,
+   "range": 0.35,
+   "shield_hitpoints": null,
+   "sight_range": 7.7,
+   "speed": 90,
+   "targets_only_buildings": true
+  },
+  "skeleton_dragon": {
+   "area_damage_radius": 1.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.9,
+   "damage": 59,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.6,
+   "flying": true,
+   "game_name": "SkeletonDragon",
+   "hit_speed": 2.0,
+   "hitpoints": 219,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 3.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "skeleton_king": {
+   "area_damage_radius": 1.3,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 1.0,
+   "damage": 80,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.3,
+   "flying": false,
+   "game_name": "SkeletonKing",
+   "hit_speed": 1.6,
+   "hitpoints": 898,
+   "lifetime": null,
+   "mass": 10,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "sparky": {
+   "area_damage_radius": 1.8,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 1.0,
+   "damage": 520,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 3.0,
+   "flying": false,
+   "game_name": "ZapMachine",
+   "hit_speed": 4.0,
+   "hitpoints": 567,
+   "lifetime": null,
+   "mass": 18,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.0,
+   "speed": 45,
+   "targets_only_buildings": false
+  },
+  "spear_goblin": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 32,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.1,
+   "flying": false,
+   "game_name": "SpearGoblin",
+   "hit_speed": 1.6,
+   "hitpoints": 52,
+   "lifetime": null,
+   "mass": 1,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 120,
+   "targets_only_buildings": false
+  },
+  "spirit_empress": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 125,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.8,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 1.2,
+   "hitpoints": 438,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 90,
+   "targets_only_buildings": false
+  },
+  "spirit_empress_mounted": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 125,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.9,
+   "flying": true,
+   "game_name": null,
+   "hit_speed": 1.4,
+   "hitpoints": 438,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 5.0,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "suspicious_bush": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 0,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.3,
+   "flying": false,
+   "game_name": null,
+   "hit_speed": 0.3,
+   "hitpoints": 32,
+   "lifetime": null,
+   "mass": 2,
+   "projectile": false,
+   "range": 1.6,
+   "shield_hitpoints": null,
+   "sight_range": 7.5,
+   "speed": 60,
+   "targets_only_buildings": true
+  },
+  "tesla": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.5,
+   "damage": 86,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "Tesla",
+   "hit_speed": 1.1,
+   "hitpoints": 462,
+   "lifetime": 25.0,
+   "mass": null,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "tombstone": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 1.0,
+   "damage": null,
+   "death_damage": null,
+   "death_spawns": {
+    "count": 4,
+    "game_name": "Skeleton",
+    "unit": "skeleton"
+   },
+   "deploy_time": 1.0,
+   "first_hit": null,
+   "flying": false,
+   "game_name": "Tombstone",
+   "hit_speed": 10.0,
+   "hitpoints": 207,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": null,
+   "shield_hitpoints": null,
+   "sight_range": null,
+   "spawns": {
+    "count": 2,
+    "game_name": "Skeleton",
+    "interval": 3.5,
+    "unit": "skeleton"
+   },
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "valkyrie": {
+   "area_damage_radius": 2.0,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 104,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.4,
+   "flying": false,
+   "game_name": "Valkyrie",
+   "hit_speed": 1.5,
+   "hitpoints": 745,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "wall_breaker": {
+   "area_damage_radius": 1.5,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.4,
+   "damage": 118,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.0,
+   "flying": false,
+   "game_name": "Wallbreaker",
+   "hit_speed": 1.2,
+   "hitpoints": 129,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 0.5,
+   "shield_hitpoints": null,
+   "sight_range": 7.0,
+   "speed": 120,
+   "targets_only_buildings": true
+  },
+  "witch": {
+   "area_damage_radius": 1.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 53,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.4,
+   "flying": false,
+   "game_name": "Witch",
+   "hit_speed": 1.1,
+   "hitpoints": 328,
+   "lifetime": null,
+   "mass": 8,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "spawns": {
+    "count": 4,
+    "game_name": "Skeleton",
+    "interval": 7.0,
+    "unit": "skeleton"
+   },
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "wizard": {
+   "area_damage_radius": 1.5,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.5,
+   "damage": 119,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.9,
+   "flying": false,
+   "game_name": "Wizard",
+   "hit_speed": 1.4,
+   "hitpoints": 295,
+   "lifetime": null,
+   "mass": 5,
+   "projectile": false,
+   "range": 5.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "x_bow": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": true,
+   "collision_radius": 0.6,
+   "damage": 24,
+   "death_damage": null,
+   "deploy_time": 3.5,
+   "first_hit": null,
+   "flying": false,
+   "game_name": "Xbow",
+   "hit_speed": 0.4,
+   "hitpoints": 625,
+   "lifetime": 30.0,
+   "mass": null,
+   "projectile": false,
+   "range": 11.5,
+   "shield_hitpoints": null,
+   "sight_range": 11.5,
+   "speed": null,
+   "targets_only_buildings": false
+  },
+  "zappy": {
+   "area_damage_radius": null,
+   "attacks_air": true,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.6,
+   "damage": 46,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 1.5,
+   "flying": false,
+   "game_name": "MiniZapMachine",
+   "hit_speed": 2.3,
+   "hitpoints": 207,
+   "lifetime": null,
+   "mass": 4,
+   "projectile": false,
+   "range": 4.5,
+   "shield_hitpoints": null,
+   "sight_range": 5.0,
+   "speed": 60,
+   "targets_only_buildings": false
+  }
+ }
+}

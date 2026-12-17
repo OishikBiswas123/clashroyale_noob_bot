@@ -1,0 +1,92 @@
+[build-system]
+requires = ["uv_build==0.13.9"]
+build-backend = "uv_build"
+
+[project]
+name = "clashroyale_noob_bot"
+version = "2.0.0"
+maintainers = [
+  {name = "Oishik Biswas"},
+]
+description = "A platform for creating bots to play Clash Royale"
+readme = "README.md"
+license-files = ["LICENSE.md"]
+requires-python = "==3.12.*"
+# Linux and Windows on x86-64: the platforms Google ships ADB for that the
+# dependencies all have wheels for. Both are tested in CI.
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+]
+dependencies = [
+    "numpy==2.3.5",
+    "opencv-python-headless==5.1.0.95",
+    "scipy==1.18.1",
+    "loguru==0.8.0",
+    "PyYAML==6.0.3",
+    "requests==2.34.2",
+    "tqdm==4.70.1",
+    "pydantic==2.12.5",
+    "openvino==2026.4.1",
+    "fastapi==0.165.0",
+    "anyio==4.16.0",
+    "uvicorn==0.54.0",
+    # Not imported by the bot, but uvicorn needs it to serve the API's
+    # WebSockets (/api/events, /api/frames).
+    "websockets==17.4",
+    # Serves the API's operations as MCP tools, at /mcp.
+    "fastmcp==4.2.6",
+]
+[project.scripts]
+clashroyale_noob_bot = "clashroyale_noob_bot.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "httpx2==2.16.2",
+    "pre-commit==4.7.0",
+    "pytest==9.2.0",
+    "ruff==0.17.5",
+    "ty==0.0.105",
+]
+
+[dependency-groups]
+# Builds the docs site (zensical.toml). Apart from the project, so the
+# docs build doesn't install the bot.
+docs = [
+    "zensical==0.1.3",
+]
+
+[tool.uv.build-backend]
+# The package is at the repo root, not under src/.
+module-root = ""
+
+[tool.uv]
+# Only resolve for Linux and Windows, and fail to lock if a dependency has
+# no x86-64 wheel for either.
+environments = ["sys_platform == 'linux'", "sys_platform == 'win32'"]
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+
+[tool.ruff]
+line-length = 79
+src = ["."]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "I", "B", "UP", "SIM", "C4", "RET", "PIE", "PERF", "FURB",
+    "LOG", "G", "ISC", "T20", "W", "TC", "RUF", "PT", "PLW1510",
+    "ANN",
+]
+ignore = ["E501", "E231", "E222"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Warnings fail the suite, so leaks like an unclosed pipe get noticed.
+filterwarnings = ["error"]

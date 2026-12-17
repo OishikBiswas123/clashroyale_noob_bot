@@ -1,0 +1,24 @@
+.idea/
+.venv
+.vscode
+*.egg-info
+dist/
+build/
+__pycache__/
+*.pyc
+# Debug output, downloaded ADB tools and models
+/debug/
+/platform-tools/
+/models/
+# Where older versions put them
+clashroyale_noob_bot/debug
+clashroyale_noob_bot/emulator/platform-tools
+env/
+crbab-venv/
+# User settings (defaults are in clashroyale_noob_bot/default_config.yaml)
+/config.yaml
+/site/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/

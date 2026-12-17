@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" role="img" aria-labelledby="title">
+  <title id="title">Clash Royale Noob Bot</title>
+  <defs>
+    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6cc5ff"/>
+      <stop offset="1" stop-color="#635bff"/>
+    </linearGradient>
+  </defs>
+  <path d="M24 26h112l12 20-12 20H24L12 46z" fill="url(#shield)"/>
+  <path d="M56 57l24-30 24 30v34c0 18-11 30-24 39-13-9-24-21-24-39z" fill="#161b22" stroke="#8ed7ff" stroke-width="7"/>
+  <path d="M66 61l6-22 8 10 8-10 7 22z" fill="#f5c451"/>
+  <text x="164" y="72" fill="#9fb0c7" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700" letter-spacing="4">CLASH ROYALE</text>
+  <text x="160" y="130" fill="#f0f6fc" font-family="Segoe UI,Arial,sans-serif" font-size="54" font-weight="800" letter-spacing="1">NOOB BOT</text>
+</svg>

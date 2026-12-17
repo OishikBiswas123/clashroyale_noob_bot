@@ -1,0 +1,58 @@
+# Default settings. Don't edit this file: updates will overwrite it.
+# To change a setting, put it in config.yaml in the project folder (the
+# web UI's "Save to config.yaml" button creates it). You only need the settings
+# you want to change, for example:
+#
+#   ingame:
+#     play_action: 1.5
+
+bot:
+  # The logging level for the bot.
+  # Use "DEBUG" for detailed debugging information, "INFO" for general information,
+  # "WARNING" for warning messages, "ERROR" for error messages, and "CRITICAL" for critical issues.
+  log_level: "DEBUG"
+
+  # Open a copy-deck link on the device when the bot starts, and pause until
+  # you resume it.
+  load_deck: False
+  auto_start_game: False
+
+  # Who decides which cards to play in a battle.
+  # "builtin": the bot's own scoring of each card's Action.
+  # "external": a client of the HTTP API, through POST /api/play. The bot
+  # still reads the screen and gets through the menus, but plays nothing
+  # unless asked. See docs/headless-and-api.md.
+  policy: "builtin"
+
+  # The 8 cards in your deck, by card name (e.g. "baby_dragon").
+  # Cards without a dedicated Action in clashroyale_noob_bot/actions/ use a
+  # generic fallback based on their type (spell, building, or troop).
+  deck:
+    - archers
+    - goblin_barrel
+    - baby_dragon
+    - cannon
+    - knight
+    - minipekka
+    - musketeer
+    - witch
+
+adb:
+  # The serial number of your device
+  # Use adb devices to obtain it
+  device_serial: emulator-5554
+
+visuals:
+  # show_images annotates each frame for /api/frames and /api/screenshot.jpg.
+  # save_images saves the images seen by the bot.
+  # save_labels saves the images along with the labels and the bot's perspective.
+  save_labels: False
+  save_images: False
+  show_images: False
+
+ingame:
+  # After playing a card, the bot waits until the screen shows it played (it
+  # leaves the hand, or elixir drops) before playing another, so it doesn't
+  # play the same card twice. This is the longest it waits, in seconds, if
+  # the screen never shows it, e.g. when the tap missed.
+  play_action: 1
