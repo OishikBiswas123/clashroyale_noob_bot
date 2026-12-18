@@ -17,6 +17,7 @@ from loguru import logger
 
 from clashroyale_noob_bot.actions.generic.action import Action
 from clashroyale_noob_bot.bot.plays import Play, affordable_hand, tiles_for
+from clashroyale_noob_bot.game.combat import candidate_combat_score
 from clashroyale_noob_bot.game.state import State
 
 
@@ -59,6 +60,16 @@ class ScoringPolicy:
         best_action = None
         for action in actions:
             score = action.calculate_score(state)
+            if score and score[0] > 0:
+                combat_score, explanation = candidate_combat_score(action, state)
+                score = [*score, combat_score]
+                if explanation:
+                    logger.debug(
+                        "Combat tie-break for {}: {:.1f}; {}",
+                        action,
+                        combat_score,
+                        "; ".join(explanation),
+                    )
             if score > best_score:
                 best_action = action
                 best_score = score
