@@ -222,13 +222,24 @@ function showSettingsNote() {
     : "Changes apply straight away, and last until the bot is closed unless saved.";
 }
 
+function changeFor(key, value) {
+  const parts = key.split(".");
+  const root = {};
+  let target = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    target[parts[i]] = {};
+    target = target[parts[i]];
+  }
+  target[parts[parts.length - 1]] = value;
+  return root;
+}
+
 async function pushSetting(el) {
-  const [section, name] = el.dataset.key.split(".");
   const value = valueOf(el);
   if (Number.isNaN(value)) { showConfig(config); return; }
   if (value === getPath(config, el.dataset.key)) return;
   try {
-    showConfig(await api("PATCH", "/config", { [section]: { [name]: value } }));
+    showConfig(await api("PATCH", "/config", changeFor(el.dataset.key, value)));
   } catch (e) {
     toast(e.message, true);
     // Back to the value still in use.
@@ -432,6 +443,150 @@ filterBox.addEventListener("input", () => {
 });
 $("log-clear").onclick = () => logBox.replaceChildren();
 
+// ---- Intelligence -------------------------------------------------------
+
+const INTEL_MODE_TEXT = {
+  off: "Off — the original built-in scoring policy plays.",
+  shadow: "Shadow — calculations run and are recorded; the built-in scoring policy still plays.",
+  active: "Active — the calculated choice plays, with a checked fallback to the built-in policy.",
+};
+
+const DEFAULT_SCENARIO = {
+  enemies: [{
+    card: "archers",
+    unit: "archer",
+    tile: [8, 22],
+    count: 1,
+    already_deployed: true,
+  }],
+  towers: [
+    { name: "left_enemy_princess", level: 11 },
+    { name: "right_enemy_princess", level: 11 },
+  ],
+  duration: 4.0,
+  dt: 0.1,
+};
+
+function catalogRows(data) {
+  const statuses = Object.entries(data.knowledge_status ?? {})
+    .map(([name, count]) => `${name}: ${count}`)
+    .join(", ") || "none";
+  const gaps = Object.keys(data.missing_primary_fields ?? {});
+  return [
+    ["Cards loaded", data.cards],
+    ["Units loaded", data.units],
+    ["Reference cards", data.reference_cards],
+    ["Reference-only cards", (data.reference_only_cards ?? []).length],
+    ["Knowledge records", data.knowledge_records],
+    ["Knowledge field statuses", statuses],
+    ["Balance overrides", data.balance_override_count ?? 0],
+    ["Missing primary fields", `${gaps.length} (${gaps.slice(0, 6).join(", ")}${gaps.length > 6 ? ", …" : ""})`],
+    ["Unmodelled spells", Object.keys(data.unmodelled_spell_effects ?? {}).length],
+  ];
+}
+
+function renderIntelligenceCatalog(data) {
+  const summary = $("intel-catalog-summary");
+  const rows = catalogRows(data).map(([key, value]) => {
+    const row = el("div", "kv-row");
+    row.append(el("span", "k", String(key)), el("span", "v", String(value)));
+    return row;
+  });
+  summary.replaceChildren(...rows);
+  $("intel-catalog-sources").textContent = JSON.stringify({
+    provenance_sources: data.provenance_sources,
+    knowledge_sources: data.knowledge_sources,
+    knowledge_coverage: data.knowledge_coverage,
+    reference_only_cards: data.reference_only_cards,
+    missing_primary_fields: data.missing_primary_fields,
+    balance_override_examples: data.balance_override_examples,
+    unmodelled_spell_effects: data.unmodelled_spell_effects,
+  }, null, 2);
+}
+
+function renderIntelligenceDecision(snapshot) {
+  const mode = snapshot?.mode ?? "off";
+  $("intel-decision-mode").textContent = INTEL_MODE_TEXT[mode] ?? `Mode: ${mode}`;
+  $("intel-decision-error").textContent = snapshot?.error
+    ? `Last evaluation error: ${snapshot.error}` : "";
+  const chosenEl = $("intel-decision-chosen");
+  const candidatesEl = $("intel-decision-candidates");
+  const explanationEl = $("intel-decision-explanation");
+  if (!snapshot?.available || !snapshot.decision) {
+    chosenEl.textContent = "No decision yet. Run the bot with bot.policy builtin and intelligence.mode shadow or active.";
+    candidatesEl.replaceChildren();
+    explanationEl.replaceChildren();
+    return;
+  }
+  const decision = snapshot.decision;
+  const chosen = decision.chosen;
+  if (chosen) {
+    chosenEl.textContent = `${pretty(chosen.card_key)} at (${chosen.tile_x}, ${chosen.tile_y}) — score ${Number(chosen.score).toFixed(2)}, cost ${chosen.cost}`;
+    chosenEl.title = (chosen.explanation ?? []).join("\n");
+  } else {
+    chosenEl.textContent = "Do nothing — no candidate beat the baseline";
+  }
+  const candidates = Array.isArray(decision.candidates) ? decision.candidates : [];
+  candidatesEl.replaceChildren(...candidates.slice(0, 12).map((candidate) => {
+    const delta = candidate.delta_vs_do_nothing ?? {};
+    const text = `${candidate.label} — score ${Number(candidate.score).toFixed(2)}, cost ${candidate.cost}, enemy tower ${Number(delta.enemy_tower_damage ?? 0).toFixed(0)}, enemy units ${Number(delta.enemy_unit_damage ?? 0).toFixed(0)}`;
+    const item = el("li", candidate.score > 0 ? "positive" : "negative", text);
+    item.title = (candidate.explanation ?? []).join("\n");
+    return item;
+  }));
+  const lines = [...(decision.explanation ?? [])];
+  for (const assumption of decision.assumptions ?? []) {
+    if (!lines.includes(assumption)) lines.push(`Assumption: ${assumption}`);
+  }
+  for (const limitation of decision.limitations ?? []) {
+    lines.push(`Limitation: ${limitation}`);
+  }
+  explanationEl.replaceChildren(...lines.map((line) => el("li", "", String(line))));
+}
+
+async function refreshIntelligence() {
+  try {
+    const [catalog, decision] = await Promise.all([
+      api("GET", "/intelligence/catalog"),
+      api("GET", "/intelligence/decision"),
+    ]);
+    renderIntelligenceCatalog(catalog);
+    renderIntelligenceDecision(decision);
+  } catch (e) {
+    $("intel-decision-error").textContent = e.message;
+  }
+}
+
+$("intel-refresh").onclick = refreshIntelligence;
+$("intel-simulate").onclick = async () => {
+  let scenario;
+  try {
+    scenario = JSON.parse($("intel-scenario").value);
+  } catch (e) {
+    toast(`Scenario JSON: ${e.message}`, true);
+    return;
+  }
+  const elixir = Number($("intel-elixir").value);
+  const elixirSpent = Number.isFinite(elixir) && elixir >= 0 ? elixir : 0;
+  $("intel-sim-result").textContent = "Simulating…";
+  try {
+    const result = await api("POST", "/intelligence/simulate", {
+      scenario,
+      elixir_spent: elixirSpent,
+    });
+    $("intel-sim-result").textContent = JSON.stringify(result, null, 2);
+  } catch (e) {
+    $("intel-sim-result").textContent = `Simulation failed: ${e.message}`;
+    toast(e.message, true);
+  }
+};
+
+$("intel-scenario").value = JSON.stringify(DEFAULT_SCENARIO, null, 2);
+refreshIntelligence();
+setInterval(() => {
+  if (status === "running" || status === "paused") refreshIntelligence();
+}, 3000);
+
 // ---- Events: status, config and logs --------------------------------------
 
 stream("/events", {
@@ -452,6 +607,7 @@ stream("/events", {
         }
       }
       showConfig(cfg);
+      refreshIntelligence();
     } catch (e) {
       toast(e.message, true);
     }

@@ -56,3 +56,35 @@ ingame:
   # play the same card twice. This is the longest it waits, in seconds, if
   # the screen never shows it, e.g. when the tap missed.
   play_action: 1
+
+intelligence:
+  # Calculation-driven decision layer for bot.policy: builtin.
+  # "off": use the original built-in scoring policy only.
+  # "shadow": score every decision with calculations but keep playing the
+  #   built-in scoring policy; the latest decision is visible in the dashboard.
+  # "active": play the calculated choice, falling back to the built-in policy
+  #   if evaluation fails or proposes an illegal play.
+  mode: "off"
+
+  # Explicit level defaults used when the screen doesn't show a card/tower
+  # level. Detections don't reveal levels, so these are assumptions and are
+  # reported as limitations in every decision.
+  own_level: 11
+  opponent_level: 11
+  tower_level: 11
+
+  # How far ahead, and in what step size (seconds), candidates are simulated.
+  horizon: 4.0
+  dt: 0.1
+  # Placements simulated per affordable card (bounded for speed).
+  max_candidates_per_card: 8
+
+  # Positive magnitudes of the signed score terms compared with doing nothing.
+  weights:
+    enemy_tower_damage: 1.0
+    enemy_unit_damage: 0.45
+    enemy_tower_destroyed: 250.0
+    ally_tower_damage: 1.25
+    ally_tower_destroyed: 300.0
+    ally_unit_damage: 0.15
+    elixir_spent: 1.25

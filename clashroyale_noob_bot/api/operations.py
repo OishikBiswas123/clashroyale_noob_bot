@@ -21,10 +21,12 @@ from pydantic import BaseModel, ValidationError
 from clashroyale_noob_bot.api.schemas import (
     ActionsOut,
     CardStatsOut,
+    IntelligenceDecisionOut,
     MetaOut,
     PlayIn,
     PlayOut,
     RejectionOut,
+    SimulationIn,
     StateOut,
     SwipeIn,
     SwipeOut,
@@ -39,6 +41,13 @@ from clashroyale_noob_bot.config import save_config as write_config
 from clashroyale_noob_bot.constants import paths
 from clashroyale_noob_bot.game import game_data
 from clashroyale_noob_bot.game.screens import ScreenName
+from clashroyale_noob_bot.intelligence.catalog import default_catalog
+from clashroyale_noob_bot.intelligence.simulator import run_simulation
+from clashroyale_noob_bot.intelligence.strategy import (
+    ScenarioError,
+    scenario_from_dict,
+)
+from clashroyale_noob_bot.intelligence.validation import scenario_view
 from clashroyale_noob_bot.utils.error_handling import WikifiedError
 
 JPEG_QUALITY = 80
@@ -194,6 +203,7 @@ def operations(
     """Everything the API can do with controller."""
     if latest_frame is None:
         latest_frame = LatestFrame(controller)
+    catalog = default_catalog()
 
     def changed_or_conflict(changed: bool, action: str) -> StatusOut:
         status = controller.status
@@ -259,7 +269,40 @@ def operations(
         towers stand, the bot's deck, every card and unit by name, the
         elixir timeline, tower stats and card levels. Read it once."""
         deck = [action.CARD for action in controller.active_actions]
-        return meta(deck, controller.active_policy)
+        return meta(
+            deck,
+            controller.active_policy,
+            controller.active_intelligence_mode,
+        )
+
+    def get_intelligence_catalog() -> dict[str, Any]:
+        """The calculation engine's catalog inventory: loaded cards and
+        units, reference-only cards, missing primary fields, knowledge
+        status counts, provenance sources and balance overrides. Unknown
+        data stays visibly unknown rather than being filled in."""
+        return catalog.inventory_report()
+
+    def simulate_intelligence_scenario(
+        request: SimulationIn,
+    ) -> dict[str, Any]:
+        """Run one deterministic battle simulation scenario and return its
+        outcome, tower HP, damage, kills, surviving units and any modelling
+        gaps (incomplete_reasons). The scenario has allies, enemies, towers,
+        spells, duration and dt; units are resolved by card, unit and level."""
+        try:
+            scenario = scenario_from_dict(request.scenario)
+        except ScenarioError as error:
+            raise ApiError(422, f"Invalid scenario: {error}") from error
+        result = run_simulation(scenario, catalog=catalog)
+        return scenario_view(result, elixir_spent=request.elixir_spent)
+
+    def get_intelligence_decision() -> IntelligenceDecisionOut:
+        """The latest calculation-driven decision from the running bot:
+        chosen play, do-nothing baseline, every simulated candidate with its
+        score, delta, assumptions, limitations and numeric explanation."""
+        return IntelligenceDecisionOut.model_validate(
+            controller.intelligence_snapshot()
+        )
 
     def get_unit(
         name: str, level: int = game_data.DEFAULT_LEVEL
@@ -407,6 +450,24 @@ def operations(
             responses={500: {"description": "Couldn't save config.yaml."}},
         ),
         Operation(get_meta, "GET", "/meta", read_only=True),
+        Operation(
+            get_intelligence_catalog,
+            "GET",
+            "/intelligence/catalog",
+            read_only=True,
+        ),
+        Operation(
+            simulate_intelligence_scenario,
+            "POST",
+            "/intelligence/simulate",
+            responses={422: {"description": "Invalid scenario."}},
+        ),
+        Operation(
+            get_intelligence_decision,
+            "GET",
+            "/intelligence/decision",
+            read_only=True,
+        ),
         Operation(
             get_unit,
             "GET",

@@ -1,0 +1,229 @@
+"""Golden scenario tests for the deterministic battle simulator."""
+
+import pytest
+
+from clashroyale_noob_bot.intelligence.catalog import Catalog
+from clashroyale_noob_bot.intelligence.simulator import (
+    Scenario,
+    Side,
+    SpawnRequest,
+    SpellCast,
+    TowerSetup,
+    run_simulation,
+)
+
+
+@pytest.fixture(scope="module")
+def catalog() -> Catalog:
+    return Catalog()
+
+
+def _spawn(
+    side: Side, card: str, unit: str, x: float, y: float, **kw: object
+) -> SpawnRequest:
+    return SpawnRequest(side, card, unit, (x, y), **kw)  # type: ignore[arg-type]
+
+
+def test_equal_archers_kill_each_other_simultaneously() -> None:
+    scenario = Scenario(
+        allies=(_spawn(Side.ALLY, "archers", "archer", 9.0, 10.0, count=1),),
+        enemies=(_spawn(Side.ENEMY, "archers", "archer", 9.0, 12.0, count=1),),
+        duration=5.0,
+    )
+    result = run_simulation(scenario)
+    assert result.complete
+    assert result.kills == {"ally": 1, "enemy": 1}
+    assert result.damage_to_units["ally"] == 304
+    assert result.damage_to_units["enemy"] == 304
+    attacks = [event for event in result.events if event.kind == "attack"]
+    assert len(attacks) == 6
+    # Both first hits land at deploy 1.0 + first hit 0.4.
+    first_times = sorted({round(event.time, 6) for event in attacks})
+    assert first_times[0] == 1.4
+    assert first_times[1] == 2.3
+    assert first_times[2] == 3.2
+
+
+def test_duel_outcome_is_independent_of_side_order() -> None:
+    def run(
+        ally_pos: tuple[float, float], enemy_pos: tuple[float, float]
+    ) -> object:
+        return run_simulation(
+            Scenario(
+                allies=(
+                    _spawn(Side.ALLY, "archers", "archer", *ally_pos, count=1),
+                ),
+                enemies=(
+                    _spawn(
+                        Side.ENEMY, "archers", "archer", *enemy_pos, count=1
+                    ),
+                ),
+                duration=5.0,
+            )
+        )
+
+    first = run((9.0, 10.0), (9.0, 12.0))
+    second = run((9.0, 12.0), (9.0, 10.0))
+    assert first.kills == second.kills
+    assert first.damage_to_units == second.damage_to_units
+    assert first.remaining_hp(Side.ALLY) == second.remaining_hp(Side.ALLY) == 0
+
+
+def test_unit_walks_into_range_before_attacking() -> None:
+    scenario = Scenario(
+        allies=(_spawn(Side.ALLY, "archers", "archer", 9.0, 2.0, count=1),),
+        enemies=(_spawn(Side.ENEMY, "archers", "archer", 9.0, 12.0, count=1),),
+        duration=8.0,
+    )
+    result = run_simulation(scenario)
+    attacks = [event for event in result.events if event.kind == "attack"]
+    assert attacks
+    assert attacks[0].time > 1.4  # had to walk before its first hit
+    assert result.damage_to_units["ally"] > 0
+    archers = [snap for snap in result.snapshots if snap.unit_key == "archer"]
+    ally = next(snap for snap in archers if snap.side == "ally")
+    assert ally.y > 2.0
+
+
+def test_melee_units_cross_the_bridge_to_fight() -> None:
+    scenario = Scenario(
+        allies=(_spawn(Side.ALLY, "knight", "knight", 3.5, 13.0),),
+        enemies=(_spawn(Side.ENEMY, "knight", "knight", 3.5, 19.0),),
+        duration=12.0,
+    )
+    result = run_simulation(scenario)
+    assert result.damage_to_units["ally"] > 0
+    assert result.damage_to_units["enemy"] > 0
+    for snap in result.snapshots:
+        assert 0 <= snap.x <= 18
+        assert 0 <= snap.y <= 32
+
+
+def test_tower_shoots_and_takes_damage() -> None:
+    scenario = Scenario(
+        allies=(_spawn(Side.ALLY, "archers", "archer", 3.5, 22.0, count=1),),
+        enemies=(),
+        towers=(
+            TowerSetup("left_enemy_princess", level=11),
+            TowerSetup("right_enemy_princess", level=11),
+            TowerSetup("enemy_king", level=11),
+        ),
+        duration=6.0,
+    )
+    result = run_simulation(scenario)
+    assert result.damage_to_towers["ally"] == 224  # two 112-damage hits
+    assert result.tower_hp_after["left_enemy_princess"] == 3052 - 224
+    assert result.kills["enemy"] == 1
+    assert result.damage_to_units["enemy"] > 0
+
+
+def test_arrows_damage_units_and_uses_crown_damage_on_towers() -> None:
+    scenario = Scenario(
+        enemies=(
+            _spawn(
+                Side.ENEMY,
+                "archers",
+                "archer",
+                3.5,
+                24.4,
+                count=1,
+                already_deployed=True,
+            ),
+            _spawn(
+                Side.ENEMY,
+                "archers",
+                "archer",
+                4.5,
+                24.4,
+                count=1,
+                already_deployed=True,
+            ),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        spells=(SpellCast(Side.ALLY, "arrows", (4.0, 24.6), level=11),),
+        duration=1.0,
+    )
+    result = run_simulation(scenario)
+    assert result.kills["ally"] == 2
+    # Three 122-damage waves are 366 raw damage per archer, but effective
+    # damage stops at their 304 health; overkill is not counted. Spell
+    # damage includes the 75 effective damage dealt to the tower.
+    assert result.spell_damage["ally"] == 2 * 304 + 75
+    assert result.damage_to_towers["ally"] == 25 * 3
+    assert result.tower_hp_after["left_enemy_princess"] == 3052 - 75
+    assert any("multi-wave" in reason for reason in result.incomplete_reasons)
+
+
+def test_death_spawns_create_the_spawned_units() -> None:
+    scenario = Scenario(
+        allies=(
+            _spawn(Side.ALLY, "battle_ram", "battle_ram", 3.5, 22.0, hp=50),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        duration=3.0,
+    )
+    result = run_simulation(scenario)
+    assert result.kills["enemy"] == 1
+    spawned = [
+        snap for snap in result.snapshots if snap.unit_key == "barbarian"
+    ]
+    assert len(spawned) == 2
+    assert all(snap.side == "ally" for snap in spawned)
+    assert any(
+        "Charge Damage" in reason for reason in result.incomplete_reasons
+    )
+
+
+def test_spawner_building_reports_unknown_cadence() -> None:
+    scenario = Scenario(
+        allies=(_spawn(Side.ALLY, "goblin_hut", "goblin_hut", 9.0, 8.0),),
+        duration=2.0,
+    )
+    result = run_simulation(scenario)
+    assert any(
+        "spawn cadence" in reason for reason in result.incomplete_reasons
+    )
+
+
+def test_shield_absorbs_before_health_in_simulation() -> None:
+    # A Level 11 Guard has 81 health and a 256-point shield from the
+    # reference. One 128 damage tower hit must reduce shield only.
+    scenario = Scenario(
+        allies=(
+            _spawn(
+                Side.ALLY,
+                "guards",
+                "guard",
+                3.5,
+                22.0,
+                count=1,
+                already_deployed=True,
+            ),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        duration=0.1,
+    )
+    result = run_simulation(scenario)
+    guard = next(snap for snap in result.snapshots if snap.unit_key == "guard")
+    assert guard.alive
+    assert guard.max_hp == 81
+    assert guard.max_shield == 256
+    assert guard.hp == 81
+    assert guard.shield == 256 - 128
+
+
+def test_unknown_spell_effect_is_reported_not_silently_ignored() -> None:
+    scenario = Scenario(
+        spells=(SpellCast(Side.ALLY, "rage", (9.0, 16.0), level=11),),
+        duration=1.0,
+    )
+    result = run_simulation(scenario)
+    assert not result.complete
+    assert any("rage" in reason for reason in result.incomplete_reasons)
+    scenario = Scenario(
+        spells=(SpellCast(Side.ALLY, "clone", (9.0, 16.0), level=11),),
+        duration=1.0,
+    )
+    result = run_simulation(scenario)
+    assert not result.complete
+    assert any("clone" in reason for reason in result.incomplete_reasons)

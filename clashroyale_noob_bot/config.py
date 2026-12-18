@@ -40,6 +40,7 @@ _USER_CONFIG_HEADER = """\
 """
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+IntelligenceMode = Literal["off", "shadow", "active"]
 
 
 class _Section(BaseModel):
@@ -103,11 +104,33 @@ class IngameConfig(_Section):
     play_action: float = Field(gt=0)
 
 
+class StrategyWeightsConfig(_Section):
+    enemy_tower_damage: float = Field(ge=0, allow_inf_nan=False)
+    enemy_unit_damage: float = Field(ge=0, allow_inf_nan=False)
+    enemy_tower_destroyed: float = Field(ge=0, allow_inf_nan=False)
+    ally_tower_damage: float = Field(ge=0, allow_inf_nan=False)
+    ally_tower_destroyed: float = Field(ge=0, allow_inf_nan=False)
+    ally_unit_damage: float = Field(ge=0, allow_inf_nan=False)
+    elixir_spent: float = Field(ge=0, allow_inf_nan=False)
+
+
+class IntelligenceConfig(_Section):
+    mode: IntelligenceMode
+    own_level: int = Field(ge=1, le=game_data.max_level())
+    opponent_level: int = Field(ge=1, le=game_data.max_level())
+    tower_level: int = Field(ge=1, le=game_data.max_level())
+    horizon: float = Field(gt=0, allow_inf_nan=False)
+    dt: float = Field(gt=0, allow_inf_nan=False)
+    max_candidates_per_card: int = Field(ge=1, le=40)
+    weights: StrategyWeightsConfig
+
+
 class Config(_Section):
     bot: BotConfig
     adb: AdbConfig
     visuals: VisualsConfig
     ingame: IngameConfig
+    intelligence: IntelligenceConfig
 
 
 def _merge(defaults: dict, overrides: dict) -> dict:

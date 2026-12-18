@@ -95,11 +95,11 @@ kbd {
 main {
   display: grid; gap: 16px; padding: 16px;
   grid-template-columns: minmax(260px, 380px) 1fr;
-  grid-template-areas: "view logs" "settings settings";
+  grid-template-areas: "view logs" "intelligence intelligence" "settings settings";
   max-width: 1280px; margin: 0 auto;
 }
 @media (max-width: 760px) {
-  main { grid-template-columns: 1fr; grid-template-areas: "view" "logs" "settings"; }
+  main { grid-template-columns: 1fr; grid-template-areas: "view" "logs" "intelligence" "settings"; }
 }
 .card {
   background: var(--panel); border: 1px solid var(--border);
@@ -117,6 +117,7 @@ main {
 #logs { grid-area: logs; display: flex; flex-direction: column; }
 /* The log fills the card, which the screenshot beside it sets the height of. */
 .log-wrap { position: relative; flex: 1; min-height: 300px; }
+#intelligence { grid-area: intelligence; }
 #settings-card { grid-area: settings; }
 
 /* Their deck, as far as the bot has seen it, above the screenshot */
@@ -159,7 +160,14 @@ legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
   background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
   padding: 6px 8px; width: 100%;
 }
-.field input:focus, .field select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.field textarea {
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+  padding: 8px; width: 100%; resize: vertical;
+  font: 12px/1.45 var(--mono); color: var(--text);
+}
+.field input:focus, .field select:focus, .field textarea:focus {
+  outline: 2px solid var(--accent); outline-offset: -1px;
+}
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); }
 .deck-fieldset { grid-column: 1 / -1; margin-top: 8px; }
@@ -178,6 +186,40 @@ legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
 }
 .note { color: var(--muted); font-size: 12px; }
 .note.warn { color: var(--warn); }
+
+/* Intelligence */
+.intel-grid {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 16px;
+}
+@media (max-width: 900px) { .intel-grid { grid-template-columns: 1fr; } }
+.intel-panel { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.intel-panel.wide { grid-column: 1 / -1; }
+.intel-panel h3 {
+  margin: 0; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--muted);
+}
+.intel-details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.intel-panel pre {
+  margin: 0; padding: 10px; overflow: auto; max-height: 280px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+  font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.kv { display: grid; gap: 3px; font-size: 13px; }
+.kv-row { display: flex; gap: 8px; justify-content: space-between; }
+.kv-row .k { color: var(--muted); }
+.kv-row .v { text-align: right; font-variant-numeric: tabular-nums; }
+.intel-chosen { font-weight: 600; overflow-wrap: anywhere; }
+.intel-error { color: var(--bad); font-size: 12px; }
+.intel-error:empty { display: none; }
+.intel-candidates, .intel-list {
+  margin: 0; padding-left: 20px; font-size: 12px;
+  display: grid; gap: 3px; overflow-wrap: anywhere;
+}
+.intel-candidates { max-height: 180px; overflow: auto; }
+.intel-list { color: var(--muted); }
+.intel-actions { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+.field.inline { max-width: 140px; }
 
 /* Logs */
 .log-tools { display: flex; gap: 8px; align-items: center; }

@@ -6,7 +6,7 @@ like, which are infinite internally and not valid JSON) are null.
 """
 
 import math
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,7 @@ from clashroyale_noob_bot.bot.plays import (
     hand_card,
     tiles_for,
 )
+from clashroyale_noob_bot.config import IntelligenceMode
 from clashroyale_noob_bot.constants.device_screen import (
     N_HEIGHT_TILES,
     N_WIDE_TILES,
@@ -440,6 +441,8 @@ class MetaOut(BaseModel):
     cards: list[CardOut]
     units: list[UnitOut]
     policy: Literal["builtin", "external"]
+    # off, shadow or active calculation-driven layer for the built-in policy.
+    intelligence_mode: IntelligenceMode
     elixir: ElixirOut
     # "princess" and "king".
     tower_stats: dict[str, TowerStatsOut]
@@ -532,6 +535,20 @@ class CardStatsOut(BaseModel):
     spell: SpellOut | None = None
 
 
+class SimulationIn(BaseModel):
+    # Scenario JSON: allies, enemies, towers, spells, duration and dt.
+    scenario: dict[str, Any]
+    elixir_spent: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+
+
+class IntelligenceDecisionOut(BaseModel):
+    mode: IntelligenceMode
+    available: bool
+    decision: dict[str, Any] | None = None
+    error: str | None = None
+    updated_at: float | None = None
+
+
 def card_out(card: Card) -> CardOut:
     return CardOut(
         name=card.name,
@@ -545,7 +562,11 @@ def all_cards() -> list[Card]:
     return sorted(Cards.all(), key=lambda card: card.name)
 
 
-def meta(deck: list[Card], policy: Literal["builtin", "external"]) -> MetaOut:
+def meta(
+    deck: list[Card],
+    policy: Literal["builtin", "external"],
+    intelligence_mode: IntelligenceMode = "off",
+) -> MetaOut:
     return MetaOut(
         grid=GridOut(
             width=GRID_WIDTH,
@@ -573,6 +594,7 @@ def meta(deck: list[Card], policy: Literal["builtin", "external"]) -> MetaOut:
         cards=[card_out(card) for card in all_cards()],
         units=[UnitOut.of(unit) for unit in Units.all()],
         policy=policy,
+        intelligence_mode=intelligence_mode,
         elixir=ElixirOut.model_validate(game_data.elixir()),
         tower_stats={
             name: TowerStatsOut.model_validate(stats)

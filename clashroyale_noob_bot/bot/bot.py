@@ -4,7 +4,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import numpy as np
 from loguru import logger
@@ -179,7 +179,20 @@ class Bot:
         # The StateReader checks the deck size, before the emulator is created.
         cards = [action.CARD for action in actions]
         if policy is None and config.bot.policy == "builtin":
-            policy = ScoringPolicy(actions)
+            fallback = ScoringPolicy(actions)
+            mode = config.intelligence.mode
+            if mode in ("shadow", "active"):
+                # Imported lazily so the intelligence package can use the
+                # bot's play rules without a circular package import.
+                from clashroyale_noob_bot.intelligence.policy import (
+                    IntelligencePolicy,
+                )
+
+                policy = IntelligencePolicy.from_config(
+                    config, fallback=fallback, mode=mode
+                )
+            else:
+                policy = fallback
         # None: external. Plays come from requests.
         self.policy = policy
         self.requests = PlayRequests()
@@ -264,6 +277,31 @@ class Bot:
     def is_external(self) -> bool:
         """Whether the bot plays what clients ask for, not its own policy."""
         return self.policy is None
+
+    @property
+    def intelligence_mode(self) -> Literal["off", "shadow", "active"]:
+        """The running intelligence mode of the active policy."""
+        mode = getattr(self.policy, "mode", None)
+        if mode == "shadow":
+            return "shadow"
+        if mode == "active":
+            return "active"
+        return "off"
+
+    def intelligence_snapshot(self) -> dict[str, object]:
+        """Latest decision/evaluation status for the API."""
+        snapshot = getattr(self.policy, "snapshot", None)
+        if callable(snapshot):
+            result = snapshot()
+            if isinstance(result, dict):
+                return result
+        return {
+            "mode": self.intelligence_mode,
+            "available": False,
+            "decision": None,
+            "error": None,
+            "updated_at": None,
+        }
 
     def compute_state(self) -> State | None:
         screenshot = self.emulator.take_screenshot()

@@ -124,7 +124,7 @@ class Emulator:
             raise WikifiedError(
                 "013",
                 f"The device runs Android {release} (API {sdk}), but the bot "
-                f"needs Android 14 (API {MIN_SDK}) or newer.",
+                f"needs Android 9 (API {MIN_SDK}) or newer.",
             )
 
     def _start_screen(self) -> None:

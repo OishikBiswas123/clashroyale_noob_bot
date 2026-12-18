@@ -175,10 +175,10 @@ def test_close_unblocks_a_screenshot_waiting_for_the_screen(
     assert result == [None]
 
 
-@pytest.mark.parametrize(("sdk", "ok"), [("33", False), ("34", True)])
-def test_needs_android_14(sdk: str, ok: bool) -> None:
+@pytest.mark.parametrize(("sdk", "ok"), [("27", False), ("28", True)])
+def test_needs_android_9(sdk: str, ok: bool) -> None:
     emulator = Emulator.__new__(Emulator)
-    props = {"ro.build.version.sdk": sdk, "ro.build.version.release": "13"}
+    props = {"ro.build.version.sdk": sdk, "ro.build.version.release": "9"}
     emulator._run_command = lambda command: props[command[-1]] + "\n"
     if ok:
         emulator._check_android_version()

@@ -6,6 +6,7 @@ import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import get_args
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi import FastAPI
@@ -13,7 +14,12 @@ from fastapi.testclient import TestClient
 
 from clashroyale_noob_bot.api import EventHub, create_app
 from clashroyale_noob_bot.bot.controller import BotController, BotStatus
-from clashroyale_noob_bot.config import BotConfig, Config, LogLevel
+from clashroyale_noob_bot.config import (
+    BotConfig,
+    Config,
+    IntelligenceMode,
+    LogLevel,
+)
 from clashroyale_noob_bot.constants.paths import WEB_DIR
 from clashroyale_noob_bot.constants.screenshot import (
     SCREENSHOT_HEIGHT,
@@ -46,7 +52,7 @@ class _PageParser(HTMLParser):
         if tag == "link" and attr_map.get("rel") == "stylesheet":
             href = attr_map.get("href")
             if href:
-                self.assets.append(href)
+                self.assets.append(urlsplit(href).path)
         elif tag == "script":
             src = attr_map.get("src")
             if src:
@@ -86,9 +92,17 @@ def _parse_page() -> _PageParser:
 
 def _config_keys() -> set[str]:
     keys: set[str] = set()
+
+    def collect(prefix: str, values: dict[str, object]) -> None:
+        for name, value in values.items():
+            key = f"{prefix}.{name}"
+            if isinstance(value, dict):
+                collect(key, value)
+            else:
+                keys.add(key)
+
     for section, values in default_config().model_dump().items():
-        for name in values:
-            keys.add(f"{section}.{name}")
+        collect(section, values)
     return keys
 
 
@@ -130,6 +144,9 @@ def test_select_options_match_config_literals() -> None:
     assert page.select_options["bot.log_level"] == list(get_args(LogLevel))
     policy_values = list(get_args(BotConfig.model_fields["policy"].annotation))
     assert page.select_options["bot.policy"] == policy_values
+    assert page.select_options["intelligence.mode"] == list(
+        get_args(IntelligenceMode)
+    )
 
 
 def test_js_api_and_websocket_routes_exist(
@@ -197,7 +214,13 @@ def test_app_js_has_valid_syntax() -> None:
 
 
 def test_config_sections_cover_all_fields() -> None:
-    assert set(Config.model_fields) == {"bot", "adb", "visuals", "ingame"}
+    assert set(Config.model_fields) == {
+        "bot",
+        "adb",
+        "visuals",
+        "ingame",
+        "intelligence",
+    }
 
 
 def test_html_has_no_inline_event_handlers() -> None:

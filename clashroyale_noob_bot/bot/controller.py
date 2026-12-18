@@ -22,7 +22,11 @@ from clashroyale_noob_bot.bot.plays import (
     Reason,
 )
 from clashroyale_noob_bot.bot.policy import Policy
-from clashroyale_noob_bot.config import Config, apply_changes
+from clashroyale_noob_bot.config import (
+    Config,
+    IntelligenceMode,
+    apply_changes,
+)
 from clashroyale_noob_bot.constants.device_screen import (
     DISPLAY_HEIGHT,
     DISPLAY_WIDTH,
@@ -147,6 +151,41 @@ class BotController:
             return "external" if bot.is_external else "builtin"
         with self._config_lock:
             return self.config.bot.policy
+
+    @property
+    def active_intelligence_mode(self) -> IntelligenceMode:
+        """The running bot's intelligence mode, or the configured one."""
+        with self._lock:
+            bot = self._bot
+        if bot is not None:
+            mode = getattr(bot, "intelligence_mode", "off")
+            if mode == "shadow":
+                return "shadow"
+            if mode == "active":
+                return "active"
+            return "off"
+        with self._config_lock:
+            if self.config.bot.policy != "builtin":
+                return "off"
+            return self.config.intelligence.mode
+
+    def intelligence_snapshot(self) -> dict[str, object]:
+        """The running bot's latest intelligence evaluation, or an idle view."""
+        with self._lock:
+            bot = self._bot
+        if bot is not None:
+            snapshot = getattr(bot, "intelligence_snapshot", None)
+            if callable(snapshot):
+                result = snapshot()
+                if isinstance(result, dict):
+                    return result
+        return {
+            "mode": self.active_intelligence_mode,
+            "available": False,
+            "decision": None,
+            "error": None,
+            "updated_at": None,
+        }
 
     def _running_bot(self) -> Bot:
         """The running or paused bot, or raise NOT_RUNNING."""

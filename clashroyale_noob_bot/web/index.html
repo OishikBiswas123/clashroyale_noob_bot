@@ -9,7 +9,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>clashroyale_noob_bot</title>
-<link rel="stylesheet" href="/style.css?v=2">
+<link rel="stylesheet" href="/style.css?v=3">
 </head>
 <body>
 
@@ -49,6 +49,41 @@
     <div class="log-wrap"><div id="log" role="log" aria-live="off"></div></div>
   </section>
 
+  <section class="card" id="intelligence">
+    <h2>Intelligence
+      <span class="right"><button class="btn small" id="intel-refresh">Refresh</button></span>
+    </h2>
+    <div class="body intel-grid">
+      <div class="intel-panel">
+        <h3>Catalog &amp; provenance</h3>
+        <div id="intel-catalog-summary" class="kv"></div>
+        <details class="intel-details">
+          <summary>Sources, statuses and gaps</summary>
+          <pre id="intel-catalog-sources">Loading…</pre>
+        </details>
+      </div>
+      <div class="intel-panel">
+        <h3>Latest decision</h3>
+        <div id="intel-decision-mode" class="note"></div>
+        <div id="intel-decision-chosen" class="intel-chosen"></div>
+        <div id="intel-decision-error" class="intel-error"></div>
+        <ol id="intel-decision-candidates" class="intel-candidates"></ol>
+        <ul id="intel-decision-explanation" class="intel-list"></ul>
+      </div>
+      <div class="intel-panel wide">
+        <h3>Simulate scenario</h3>
+        <label class="field"><span>Scenario JSON (allies, enemies, towers, spells, duration, dt)</span>
+          <textarea id="intel-scenario" rows="8" spellcheck="false"></textarea></label>
+        <div class="intel-actions">
+          <label class="field inline"><span>Elixir spent</span>
+            <input type="number" id="intel-elixir" min="0" step="1" value="0"></label>
+          <button class="btn small" id="intel-simulate">Run simulation</button>
+        </div>
+        <pre id="intel-sim-result">Run a scenario to see its simulated outcome, towers and modelling gaps.</pre>
+      </div>
+    </div>
+  </section>
+
   <section class="card" id="settings-card">
     <h2>Settings</h2>
     <div class="body">
@@ -79,6 +114,44 @@
           <label class="check"><input type="checkbox" data-key="visuals.show_images"> Annotate frames (for /api/frames and screenshots)</label>
           <label class="check"><input type="checkbox" data-key="visuals.save_images"> Save labelled images to debug/</label>
           <label class="check"><input type="checkbox" data-key="visuals.save_labels"> Save labels to debug/</label>
+        </fieldset>
+        <fieldset>
+          <legend>Intelligence</legend>
+          <label class="field"><span>Calculation mode</span>
+            <select data-key="intelligence.mode">
+              <option value="off">Off (built-in scoring policy)</option>
+              <option value="shadow">Shadow (calculate, play built-in)</option>
+              <option value="active">Active (play calculated choice)</option>
+            </select></label>
+          <label class="field"><span>Assumed own card level</span>
+            <input type="number" data-key="intelligence.own_level" min="1" max="20" step="1"></label>
+          <label class="field"><span>Assumed opponent level</span>
+            <input type="number" data-key="intelligence.opponent_level" min="1" max="20" step="1"></label>
+          <label class="field"><span>Assumed tower level</span>
+            <input type="number" data-key="intelligence.tower_level" min="1" max="20" step="1"></label>
+          <label class="field"><span>Simulation horizon (seconds)</span>
+            <input type="number" data-key="intelligence.horizon" min="0.1" step="0.1"></label>
+          <label class="field"><span>Simulation step (seconds)</span>
+            <input type="number" data-key="intelligence.dt" min="0.05" step="0.05"></label>
+          <label class="field"><span>Max placements per card</span>
+            <input type="number" data-key="intelligence.max_candidates_per_card" min="1" max="40" step="1"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Score weights</legend>
+          <label class="field"><span>Enemy tower damage</span>
+            <input type="number" data-key="intelligence.weights.enemy_tower_damage" min="0" step="0.05"></label>
+          <label class="field"><span>Enemy unit damage</span>
+            <input type="number" data-key="intelligence.weights.enemy_unit_damage" min="0" step="0.05"></label>
+          <label class="field"><span>Enemy tower destroyed</span>
+            <input type="number" data-key="intelligence.weights.enemy_tower_destroyed" min="0" step="1"></label>
+          <label class="field"><span>Ally tower damage (penalty)</span>
+            <input type="number" data-key="intelligence.weights.ally_tower_damage" min="0" step="0.05"></label>
+          <label class="field"><span>Ally tower destroyed (penalty)</span>
+            <input type="number" data-key="intelligence.weights.ally_tower_destroyed" min="0" step="1"></label>
+          <label class="field"><span>Ally unit damage (penalty)</span>
+            <input type="number" data-key="intelligence.weights.ally_unit_damage" min="0" step="0.05"></label>
+          <label class="field"><span>Elixir spent (penalty)</span>
+            <input type="number" data-key="intelligence.weights.elixir_spent" min="0" step="0.05"></label>
         </fieldset>
         <fieldset class="deck-fieldset">
           <legend>Deck</legend>
