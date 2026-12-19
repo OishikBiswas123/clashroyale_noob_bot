@@ -138,6 +138,12 @@ def test_intelligence_settings_are_validated(client: TestClient) -> None:
         {"intelligence": {"own_level": 0}},
         {"intelligence": {"horizon": 0}},
         {"intelligence": {"weights": {"elixir_spent": -1}}},
+        {"intelligence": {"follow_up_delay": -0.1}},
+        {"intelligence": {"max_plan_pairs": -1}},
+        {"intelligence": {"tactics": {"tank_hitpoints": 0}}},
+        {"intelligence": {"tactics": {"min_spell_cluster": 0}}},
+        {"intelligence": {"tactics": {"max_placements": 0}}},
+        {"intelligence": {"tactics": {"unknown_threshold": 1}}},
     ):
         response = client.patch("/api/config", json=changes)
         assert response.status_code == 422

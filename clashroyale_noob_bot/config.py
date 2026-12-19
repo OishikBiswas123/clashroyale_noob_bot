@@ -114,6 +114,18 @@ class StrategyWeightsConfig(_Section):
     elixir_spent: float = Field(ge=0, allow_inf_nan=False)
 
 
+class TacticalSettingsConfig(_Section):
+    tank_hitpoints: float = Field(gt=0, allow_inf_nan=False)
+    ranged_min_range: float = Field(gt=0, allow_inf_nan=False)
+    push_group_distance: float = Field(gt=0, allow_inf_nan=False)
+    support_radius: float = Field(gt=0, allow_inf_nan=False)
+    threat_horizon: float = Field(gt=0, allow_inf_nan=False)
+    spell_cluster_radius: float = Field(gt=0, allow_inf_nan=False)
+    min_spell_cluster: int = Field(ge=1)
+    max_placements: int = Field(ge=1)
+    max_clusters: int = Field(ge=1)
+
+
 class IntelligenceConfig(_Section):
     mode: IntelligenceMode
     own_level: int = Field(ge=1, le=game_data.max_level())
@@ -123,6 +135,11 @@ class IntelligenceConfig(_Section):
     dt: float = Field(gt=0, allow_inf_nan=False)
     max_candidates_per_card: int = Field(ge=1, le=40)
     weights: StrategyWeightsConfig
+    tactical: bool
+    planning: bool
+    follow_up_delay: float = Field(ge=0, allow_inf_nan=False)
+    max_plan_pairs: int = Field(ge=0)
+    tactics: TacticalSettingsConfig
 
 
 class Config(_Section):

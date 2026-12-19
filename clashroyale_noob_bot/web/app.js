@@ -520,7 +520,17 @@ function renderIntelligenceDecision(snapshot) {
   }
   const decision = snapshot.decision;
   const chosen = decision.chosen;
-  if (chosen) {
+  const chosenPlan = decision.chosen_plan;
+  if (chosenPlan) {
+    const first = chosenPlan.first;
+    const followUp = chosenPlan.follow_up;
+    chosenEl.textContent = `Plan ${chosenPlan.label} — playing ${pretty(first.card_key)} at (${first.tile_x}, ${first.tile_y}) — plan score ${Number(chosenPlan.score).toFixed(2)}, total cost ${chosenPlan.total_cost}`;
+    chosenEl.title = [
+      ...(chosen?.explanation ?? []),
+      ...(chosenPlan.explanation ?? []),
+      `Follow-up: ${pretty(followUp.card_key)} at (${followUp.tile_x}, ${followUp.tile_y}) after ${Number(followUp.delay).toFixed(2)}s`,
+    ].join("\n");
+  } else if (chosen) {
     chosenEl.textContent = `${pretty(chosen.card_key)} at (${chosen.tile_x}, ${chosen.tile_y}) — score ${Number(chosen.score).toFixed(2)}, cost ${chosen.cost}`;
     chosenEl.title = (chosen.explanation ?? []).join("\n");
   } else {
@@ -529,12 +539,25 @@ function renderIntelligenceDecision(snapshot) {
   const candidates = Array.isArray(decision.candidates) ? decision.candidates : [];
   candidatesEl.replaceChildren(...candidates.slice(0, 12).map((candidate) => {
     const delta = candidate.delta_vs_do_nothing ?? {};
-    const text = `${candidate.label} — score ${Number(candidate.score).toFixed(2)}, cost ${candidate.cost}, enemy tower ${Number(delta.enemy_tower_damage ?? 0).toFixed(0)}, enemy units ${Number(delta.enemy_unit_damage ?? 0).toFixed(0)}`;
+    const reason = candidate.placement_reason ? ` [${candidate.placement_reason}]` : "";
+    const text = `${candidate.label}${reason} — score ${Number(candidate.score).toFixed(2)}, cost ${candidate.cost}, enemy tower ${Number(delta.enemy_tower_damage ?? 0).toFixed(0)}, enemy units ${Number(delta.enemy_unit_damage ?? 0).toFixed(0)}`;
     const item = el("li", candidate.score > 0 ? "positive" : "negative", text);
     item.title = (candidate.explanation ?? []).join("\n");
     return item;
   }));
   const lines = [...(decision.explanation ?? [])];
+  const tactics = decision.tactics ?? {};
+  if (tactics.situation) {
+    const threats = Array.isArray(tactics.threats) ? tactics.threats.length : 0;
+    const pushes = Array.isArray(tactics.pushes) ? tactics.pushes.length : 0;
+    const clusters = Array.isArray(tactics.spell_clusters) ? tactics.spell_clusters.length : 0;
+    lines.push(`Tactical assessment: ${tactics.situation} — ${threats} resolved threat(s), ${pushes} push(es), ${clusters} spell cluster(s).`);
+  }
+  const plans = Array.isArray(decision.plans) ? decision.plans : [];
+  if (plans.length) {
+    const best = plans[0];
+    lines.push(`Best simulated two-card plan: ${best.label} — score ${Number(best.score).toFixed(2)}, total cost ${best.total_cost}, follow-up after ${Number(best.follow_up?.delay ?? 0).toFixed(2)}s.`);
+  }
   for (const assumption of decision.assumptions ?? []) {
     if (!lines.includes(assumption)) lines.push(`Assumption: ${assumption}`);
   }

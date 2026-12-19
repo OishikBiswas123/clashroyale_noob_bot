@@ -62,6 +62,10 @@ class SpawnRequest:
     shield_hp: float | None = None
     # State units have already finished deploying; a newly played card has not.
     already_deployed: bool = False
+    # Seconds after the scenario starts before this spawn is placed. Used by
+    # multi-card plans to represent a follow-up play without pretending both
+    # cards landed at the same instant.
+    delay: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -322,6 +326,8 @@ class _Simulation:
             key=lambda item: item[0],
         )
         self._spell_index = 0
+        self._pending_spawns: list[tuple[float, int, SpawnRequest]] = []
+        self._spawn_order = 0
         self.damage_to_towers = {"ally": 0.0, "enemy": 0.0}
         self.damage_to_units = {"ally": 0.0, "enemy": 0.0}
         self.spell_damage = {"ally": 0.0, "enemy": 0.0}
@@ -541,7 +547,7 @@ class _Simulation:
                     if stats.lifetime is not None
                     else None
                 ),
-                attack_ready_at=deploy + first_hit,
+                attack_ready_at=self.current_time + deploy + first_hit,
                 death_damage=float(stats.death_damage)
                 if stats.death_damage is not None
                 else None,
@@ -551,7 +557,7 @@ class _Simulation:
             created.append(entity)
             self.events.append(
                 SimEvent(
-                    time=0.0,
+                    time=self.current_time,
                     kind="spawn",
                     side=side.value,
                     source_id=entity.id,
@@ -867,6 +873,10 @@ class _Simulation:
 
     def _tick(self, t: float, dt: float) -> None:
         self.current_time = t
+        # Apply delayed unit spawns scheduled at or before this tick.
+        while self._pending_spawns and self._pending_spawns[0][0] <= t + 1e-9:
+            _, _, request = self._pending_spawns.pop(0)
+            self._spawn_request(request)
         # Apply spells scheduled at or before this tick.
         while (
             self._spell_index < len(self.spells)
@@ -976,20 +986,31 @@ class _Simulation:
             entity.alive and not entity.is_tower for entity in self.entities
         )
 
+    def _spawn_request(self, request: SpawnRequest) -> list[_Entity]:
+        return self._spawn_units(
+            side=request.side,
+            card_key=request.card_key,
+            unit_key=request.unit_key,
+            point=request.point,
+            level=request.level,
+            count=request.count,
+            hp_override=request.hp,
+            shield_override=request.shield_hp,
+            already_deployed=request.already_deployed,
+        )
+
     def run(self) -> SimulationResult:
+        self.current_time = 0.0
         for requests in (self.scenario.allies, self.scenario.enemies):
             for request in requests:
-                self._spawn_units(
-                    side=request.side,
-                    card_key=request.card_key,
-                    unit_key=request.unit_key,
-                    point=request.point,
-                    level=request.level,
-                    count=request.count,
-                    hp_override=request.hp,
-                    shield_override=request.shield_hp,
-                    already_deployed=request.already_deployed,
-                )
+                if request.delay > 0:
+                    self._pending_spawns.append(
+                        (request.delay, self._spawn_order, request)
+                    )
+                    self._spawn_order += 1
+                else:
+                    self._spawn_request(request)
+        self._pending_spawns.sort(key=lambda item: (item[0], item[1]))
         for setup in self.scenario.towers:
             self._spawn_tower(setup)
         # A side whose princess tower is already destroyed has an active king.
@@ -1029,14 +1050,20 @@ class _Simulation:
                 index > 0
                 and not self._has_active_field_units()
                 and self._spell_index >= len(self.spells)
+                and not self._pending_spawns
                 and not self._pending_death_spawns()
                 and not any(e.alive for e in self.entities if not e.is_tower)
             ):
                 break
-        # Force any spells with a delay beyond the horizon to be reported.
+        # Force any spells or spawns with a delay beyond the horizon to be
+        # reported instead of silently disappearing.
         if self._spell_index < len(self.spells):
             self.note(
                 "some spells were scheduled after the simulation horizon"
+            )
+        if self._pending_spawns:
+            self.note(
+                "some unit spawns were scheduled after the simulation horizon"
             )
 
         snapshots = tuple(entity.snapshot() for entity in self.entities)

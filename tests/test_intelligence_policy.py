@@ -218,6 +218,12 @@ def test_from_config_uses_explicit_levels_and_weights() -> None:
     config.intelligence.dt = 0.05
     config.intelligence.max_candidates_per_card = 3
     config.intelligence.weights.enemy_tower_damage = 2.0
+    config.intelligence.tactical = False
+    config.intelligence.planning = False
+    config.intelligence.follow_up_delay = 1.5
+    config.intelligence.max_plan_pairs = 5
+    config.intelligence.tactics.tank_hitpoints = 1200.0
+    config.intelligence.tactics.max_placements = 3
     fallback = FixedPolicy(None)
     policy = IntelligencePolicy.from_config(
         config, fallback=fallback, mode="active"
@@ -229,6 +235,12 @@ def test_from_config_uses_explicit_levels_and_weights() -> None:
     assert policy.settings.dt == 0.05
     assert policy.settings.max_candidates_per_card == 3
     assert policy.settings.weights.enemy_tower_damage == 2.0
+    assert policy.settings.tactical is False
+    assert policy.settings.planning is False
+    assert policy.settings.follow_up_delay == pytest.approx(1.5)
+    assert policy.settings.max_plan_pairs == 5
+    assert policy.settings.tactics.tank_hitpoints == 1200.0
+    assert policy.settings.tactics.max_placements == 3
     assert policy.mode == "active"
 
 

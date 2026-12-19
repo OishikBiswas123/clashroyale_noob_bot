@@ -1,0 +1,1043 @@
+"""Tactical situation recognition and geometry-aware placement generation.
+
+The calculation engine can simulate a play, but it only sees the handful of
+placement tiles it is given. This module reads the detected battle state
+with the catalog's unit statistics and describes what is actually happening:
+which enemy units threaten which tower, which units are grouped into a push
+around a tank or building-targeting win condition, which enemy supports sit
+behind that anchor, and where enemy units cluster tightly enough for a spell.
+
+It then proposes placement geometry derived from those facts -- building
+pull tiles, intercept positions outside enemy reach, and spell cluster
+centres. Proposals are still passed through the deterministic simulator and
+strategic scorer; nothing here is a hard-coded counter table or an automatic
+play. Every threshold used to recognise a role or a push is explicit in
+:class:`TacticalSettings`, and missing catalog statistics produce a note
+instead of an invented value.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from clashroyale_noob_bot.intelligence import mechanics
+from clashroyale_noob_bot.intelligence.arena import (
+    HEIGHT,
+    TOWER_CENTRES,
+    TOWER_RADIUS,
+    WIDTH,
+    Arena,
+    PlacementCandidate,
+    Point,
+    all_tiles,
+    default_arena,
+    tile_centre,
+)
+from clashroyale_noob_bot.intelligence.catalog import (
+    CardInfo,
+    Catalog,
+    CatalogError,
+    SpellStats,
+    UnitStats,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from clashroyale_noob_bot.game.state import State
+
+# Tactical classification is a set of explicit, tunable heuristics, not game
+# data. They are reported with every tactical assessment so a decision can
+# be read without guessing what "tank" or "support" meant.
+DEFAULT_TANK_HITPOINTS = 1500.0
+DEFAULT_RANGED_MIN_RANGE = 3.0
+DEFAULT_PUSH_GROUP_DISTANCE = 4.5
+DEFAULT_SUPPORT_RADIUS = 5.5
+DEFAULT_THREAT_HORIZON = 6.0
+DEFAULT_SPELL_CLUSTER_RADIUS = 2.5
+DEFAULT_MIN_SPELL_CLUSTER = 2
+DEFAULT_MAX_PLACEMENTS = 4
+DEFAULT_MAX_CLUSTERS = 3
+
+
+@dataclass(frozen=True)
+class TacticalSettings:
+    """Explicit thresholds for tactical recognition and placement search."""
+
+    tank_hitpoints: float = DEFAULT_TANK_HITPOINTS
+    ranged_min_range: float = DEFAULT_RANGED_MIN_RANGE
+    push_group_distance: float = DEFAULT_PUSH_GROUP_DISTANCE
+    support_radius: float = DEFAULT_SUPPORT_RADIUS
+    threat_horizon: float = DEFAULT_THREAT_HORIZON
+    spell_cluster_radius: float = DEFAULT_SPELL_CLUSTER_RADIUS
+    min_spell_cluster: int = DEFAULT_MIN_SPELL_CLUSTER
+    max_placements: int = DEFAULT_MAX_PLACEMENTS
+    max_clusters: int = DEFAULT_MAX_CLUSTERS
+
+    def __post_init__(self) -> None:
+        for name in (
+            "tank_hitpoints",
+            "ranged_min_range",
+            "push_group_distance",
+            "support_radius",
+            "threat_horizon",
+            "spell_cluster_radius",
+        ):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(
+                    f"Tactical setting {name} must be finite and positive"
+                )
+        if self.min_spell_cluster < 1:
+            raise ValueError("min_spell_cluster must be >= 1")
+        if self.max_placements < 1:
+            raise ValueError("max_placements must be >= 1")
+        if self.max_clusters < 1:
+            raise ValueError("max_clusters must be >= 1")
+
+    @classmethod
+    def from_dict(cls, values: Mapping[str, object]) -> TacticalSettings:
+        def number(name: str, default: float) -> float:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Tactical setting {name} must be a number")
+            return float(raw)
+
+        def integer(name: str, default: int) -> int:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Tactical setting {name} must be a number")
+            if int(raw) != raw:
+                raise ValueError(f"Tactical setting {name} must be an integer")
+            return int(raw)
+
+        return cls(
+            tank_hitpoints=number("tank_hitpoints", DEFAULT_TANK_HITPOINTS),
+            ranged_min_range=number(
+                "ranged_min_range", DEFAULT_RANGED_MIN_RANGE
+            ),
+            push_group_distance=number(
+                "push_group_distance", DEFAULT_PUSH_GROUP_DISTANCE
+            ),
+            support_radius=number("support_radius", DEFAULT_SUPPORT_RADIUS),
+            threat_horizon=number("threat_horizon", DEFAULT_THREAT_HORIZON),
+            spell_cluster_radius=number(
+                "spell_cluster_radius", DEFAULT_SPELL_CLUSTER_RADIUS
+            ),
+            min_spell_cluster=integer(
+                "min_spell_cluster", DEFAULT_MIN_SPELL_CLUSTER
+            ),
+            max_placements=integer("max_placements", DEFAULT_MAX_PLACEMENTS),
+            max_clusters=integer("max_clusters", DEFAULT_MAX_CLUSTERS),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "tank_hitpoints": self.tank_hitpoints,
+            "ranged_min_range": self.ranged_min_range,
+            "push_group_distance": self.push_group_distance,
+            "support_radius": self.support_radius,
+            "threat_horizon": self.threat_horizon,
+            "spell_cluster_radius": self.spell_cluster_radius,
+            "min_spell_cluster": self.min_spell_cluster,
+            "max_placements": self.max_placements,
+            "max_clusters": self.max_clusters,
+        }
+
+
+@dataclass(frozen=True)
+class EnemyThreat:
+    """One observed enemy unit with its role tags and tower pressure."""
+
+    index: int
+    card_key: str
+    unit_key: str
+    name: str
+    tile_x: int
+    tile_y: int
+    point: Point
+    hitpoints: float
+    collision_radius: float | None
+    dps: float | None
+    speed_tiles_per_second: float | None
+    attack_range: float | None
+    roles: tuple[str, ...]
+    target_tower: str
+    lane: str
+    path_length_to_tower: float
+    eta_to_tower: float | None
+    estimated_tower_damage: float | None
+    missing_fields: tuple[str, ...]
+
+    @property
+    def is_tank(self) -> bool:
+        return "tank" in self.roles
+
+    @property
+    def targets_only_buildings(self) -> bool:
+        return "building_targeter" in self.roles
+
+    @property
+    def flying(self) -> bool:
+        return "flying" in self.roles
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "index": self.index,
+            "card_key": self.card_key,
+            "unit_key": self.unit_key,
+            "name": self.name,
+            "tile": [self.tile_x, self.tile_y],
+            "roles": list(self.roles),
+            "hitpoints": self.hitpoints,
+            "collision_radius": self.collision_radius,
+            "dps": None if self.dps is None else round(self.dps, 3),
+            "speed_tiles_per_second": (
+                None
+                if self.speed_tiles_per_second is None
+                else round(self.speed_tiles_per_second, 3)
+            ),
+            "attack_range": self.attack_range,
+            "target_tower": self.target_tower,
+            "lane": self.lane,
+            "path_length_to_tower": round(self.path_length_to_tower, 3),
+            "eta_to_tower": (
+                None
+                if self.eta_to_tower is None
+                else round(self.eta_to_tower, 3)
+            ),
+            "estimated_tower_damage": (
+                None
+                if self.estimated_tower_damage is None
+                else round(self.estimated_tower_damage, 3)
+            ),
+            "missing_fields": list(self.missing_fields),
+        }
+
+
+@dataclass(frozen=True)
+class PushThreat:
+    """A group of enemy units recognised as moving together."""
+
+    anchor_index: int
+    anchor_card_key: str
+    anchor_tile_x: int
+    anchor_tile_y: int
+    anchor_point: Point
+    target_tower: str
+    lane: str
+    member_indices: tuple[int, ...]
+    support_indices: tuple[int, ...]
+    total_hitpoints: float
+    total_dps: float
+    estimated_tower_damage: float | None
+    earliest_eta: float | None
+
+    @property
+    def has_support(self) -> bool:
+        return bool(self.support_indices)
+
+    @property
+    def label(self) -> str:
+        return (
+            "tank_with_support"
+            if self.has_support and self.anchor_card_key
+            else "push_with_support"
+            if self.has_support
+            else "tank_push"
+        )
+
+    def to_dict(self, threats: Mapping[int, EnemyThreat]) -> dict[str, object]:
+        return {
+            "label": self.label,
+            "anchor_card_key": self.anchor_card_key,
+            "anchor_tile": [self.anchor_tile_x, self.anchor_tile_y],
+            "target_tower": self.target_tower,
+            "lane": self.lane,
+            "member_cards": [
+                threats[index].card_key
+                for index in self.member_indices
+                if index in threats
+            ],
+            "support_cards": [
+                threats[index].card_key
+                for index in self.support_indices
+                if index in threats
+            ],
+            "total_hitpoints": round(self.total_hitpoints, 3),
+            "total_dps": round(self.total_dps, 3),
+            "estimated_tower_damage": (
+                None
+                if self.estimated_tower_damage is None
+                else round(self.estimated_tower_damage, 3)
+            ),
+            "earliest_eta": (
+                None
+                if self.earliest_eta is None
+                else round(self.earliest_eta, 3)
+            ),
+        }
+
+
+@dataclass(frozen=True)
+class SpellCluster:
+    """Enemy units inside one spell radius around a candidate centre."""
+
+    tile_x: int
+    tile_y: int
+    point: Point
+    radius: float
+    member_indices: tuple[int, ...]
+    total_hitpoints: float
+    total_estimated_tower_damage: float
+
+    @property
+    def count(self) -> int:
+        return len(self.member_indices)
+
+    def to_dict(self, threats: Mapping[int, EnemyThreat]) -> dict[str, object]:
+        return {
+            "tile": [self.tile_x, self.tile_y],
+            "radius": self.radius,
+            "count": self.count,
+            "member_cards": [
+                threats[index].card_key
+                for index in self.member_indices
+                if index in threats
+            ],
+            "total_hitpoints": round(self.total_hitpoints, 3),
+            "total_estimated_tower_damage": round(
+                self.total_estimated_tower_damage, 3
+            ),
+        }
+
+
+@dataclass(frozen=True)
+class TacticalAssessment:
+    """What the recogniser saw, with explicit assumptions and gaps."""
+
+    situation: str
+    threats: tuple[EnemyThreat, ...]
+    pushes: tuple[PushThreat, ...]
+    clusters: tuple[SpellCluster, ...]
+    assumptions: tuple[str, ...]
+    limitations: tuple[str, ...]
+    settings: dict[str, object] = field(default_factory=dict)
+
+    def threat_map(self) -> dict[int, EnemyThreat]:
+        return {threat.index: threat for threat in self.threats}
+
+    def to_dict(self) -> dict[str, object]:
+        threats = self.threat_map()
+        return {
+            "situation": self.situation,
+            "threats": [threat.to_dict() for threat in self.threats],
+            "pushes": [push.to_dict(threats) for push in self.pushes],
+            "spell_clusters": [
+                cluster.to_dict(threats) for cluster in self.clusters
+            ],
+            "assumptions": list(self.assumptions),
+            "limitations": list(self.limitations),
+            "settings": self.settings,
+        }
+
+
+def _roles(stats: UnitStats, settings: TacticalSettings) -> tuple[str, ...]:
+    roles: list[str] = []
+    if stats.building:
+        roles.append("building")
+    if stats.flying:
+        roles.append("flying")
+    if stats.targets_only_buildings:
+        roles.append("building_targeter")
+    if (stats.hitpoints or 0.0) >= settings.tank_hitpoints:
+        roles.append("tank")
+    if stats.range is not None and stats.range >= settings.ranged_min_range:
+        roles.append("ranged")
+    if not roles:
+        roles.append("unit")
+    return tuple(roles)
+
+
+def _ally_tower_for_lane(state: State, tile_x: int) -> str:
+    side = "left" if tile_x < WIDTH / 2 else "right"
+    name = f"{side}_ally_princess"
+    tower = getattr(state.towers, name)
+    if tower.hp == 0:
+        return "ally_king"
+    return name
+
+
+def _tower_kind(name: str) -> str:
+    return "king" if "king" in name else "princess"
+
+
+def _estimated_tower_damage(
+    state: State,
+    *,
+    stats: UnitStats,
+    target_tower: str,
+    eta: float | None,
+    horizon: float,
+) -> float | None:
+    if eta is None:
+        return None
+    if not stats.damage or not stats.hit_speed or stats.hit_speed <= 0:
+        return 0.0
+    window = horizon - eta
+    first_hit = stats.first_hit if stats.first_hit is not None else 0.0
+    if window < first_hit - 1e-9:
+        return 0.0
+    hits = math.floor((window - first_hit) / stats.hit_speed + 1e-9)
+    hits += 1
+    raw = hits * stats.damage
+    tower = getattr(state.towers, target_tower)
+    if math.isfinite(tower.hp):
+        return min(raw, max(0.0, float(tower.hp)))
+    return raw
+
+
+def _build_threat(
+    state: State,
+    *,
+    catalog: Catalog,
+    settings: TacticalSettings,
+    opponent_level: int,
+    arena: Arena,
+    index: int,
+    tile_x: int,
+    tile_y: int,
+    unit_key: str,
+    limitations: list[str],
+) -> EnemyThreat | None:
+    try:
+        stats = catalog.detected_unit_stats(unit_key, opponent_level)
+    except CatalogError as error:
+        limitations.append(
+            f"Enemy detection {unit_key!r} could not be resolved ({error}); "
+            "omitted from tactical recognition."
+        )
+        return None
+    point = tile_centre(tile_x, tile_y)
+    target_tower = _ally_tower_for_lane(state, tile_x)
+    tower_centre = TOWER_CENTRES[target_tower]
+    kind = _tower_kind(target_tower)
+    path_length = arena.path_length(
+        point, tower_centre, flying=bool(stats.flying)
+    )
+    speed = mechanics.speed_tiles_per_second(stats.speed)
+    reach = mechanics.effective_reach(
+        stats.range or 0.0,
+        stats.collision_radius or 0.0,
+        TOWER_RADIUS[kind],
+    )
+    eta: float | None = None
+    if speed is not None and speed > 0:
+        eta = max(0.0, path_length - reach) / speed
+    estimated_damage = _estimated_tower_damage(
+        state,
+        stats=stats,
+        target_tower=target_tower,
+        eta=eta,
+        horizon=settings.threat_horizon,
+    )
+    roles = _roles(stats, settings)
+    if stats.speed is None or speed is None:
+        limitations.append(
+            f"{stats.card_key}/{stats.unit_key}: movement speed unknown; "
+            "time to reach a tower was not estimated."
+        )
+    return EnemyThreat(
+        index=index,
+        card_key=stats.card_key,
+        unit_key=stats.unit_key,
+        name=stats.name,
+        tile_x=tile_x,
+        tile_y=tile_y,
+        point=point,
+        hitpoints=float(stats.hitpoints or 0.0),
+        collision_radius=stats.collision_radius,
+        dps=stats.dps,
+        speed_tiles_per_second=speed,
+        attack_range=stats.range,
+        roles=roles,
+        target_tower=target_tower,
+        lane="left" if tile_x < WIDTH / 2 else "right",
+        path_length_to_tower=path_length,
+        eta_to_tower=eta,
+        estimated_tower_damage=estimated_damage,
+        missing_fields=stats.missing_fields,
+    )
+
+
+def _distance(a: Point, b: Point) -> float:
+    return mechanics.distance_between(a, b)
+
+
+def _build_pushes(
+    threats: Sequence[EnemyThreat], settings: TacticalSettings
+) -> list[PushThreat]:
+    anchors = [
+        threat
+        for threat in threats
+        if threat.is_tank or threat.targets_only_buildings
+    ]
+    anchors.sort(
+        key=lambda threat: (
+            -(threat.estimated_tower_damage or 0.0),
+            threat.eta_to_tower
+            if threat.eta_to_tower is not None
+            else float("inf"),
+            threat.index,
+        )
+    )
+    claimed: set[int] = set()
+    pushes: list[PushThreat] = []
+    for anchor in anchors:
+        if anchor.index in claimed:
+            continue
+        members = [
+            threat
+            for threat in threats
+            if threat.index == anchor.index
+            or _distance(anchor.point, threat.point)
+            <= settings.push_group_distance
+        ]
+        members.sort(key=lambda threat: threat.index)
+        member_indices = tuple(threat.index for threat in members)
+        claimed.update(member_indices)
+        support = [
+            threat
+            for threat in members
+            if threat.index != anchor.index
+            and _distance(anchor.point, threat.point)
+            <= settings.support_radius
+        ]
+        damages = [
+            threat.estimated_tower_damage
+            for threat in members
+            if threat.estimated_tower_damage is not None
+        ]
+        etas = [
+            threat.eta_to_tower
+            for threat in members
+            if threat.eta_to_tower is not None
+        ]
+        pushes.append(
+            PushThreat(
+                anchor_index=anchor.index,
+                anchor_card_key=anchor.card_key,
+                anchor_tile_x=anchor.tile_x,
+                anchor_tile_y=anchor.tile_y,
+                anchor_point=anchor.point,
+                target_tower=anchor.target_tower,
+                lane=anchor.lane,
+                member_indices=member_indices,
+                support_indices=tuple(threat.index for threat in support),
+                total_hitpoints=sum(threat.hitpoints for threat in members),
+                total_dps=sum(threat.dps or 0.0 for threat in members),
+                estimated_tower_damage=(sum(damages) if damages else None),
+                earliest_eta=min(etas) if etas else None,
+            )
+        )
+    return pushes
+
+
+def _nearest_tile(point: Point) -> tuple[int, int]:
+    x = min(int(WIDTH) - 1, max(0, math.floor(point[0])))
+    y = min(int(HEIGHT) - 1, max(0, math.floor(point[1])))
+    return x, y
+
+
+def _find_spell_clusters(
+    threats: Sequence[EnemyThreat],
+    *,
+    radius: float,
+    min_size: int,
+    max_clusters: int,
+    legal_tiles: Sequence[tuple[int, int]] | None = None,
+) -> list[SpellCluster]:
+    if radius <= 0 or not threats:
+        return []
+    # Candidate centres are real placement tiles (the arena's all-tile set
+    # excludes the river and tower footprints). This way a cluster describes
+    # exactly where a spell aimed at that tile would land, and the strategy
+    # pass never has to discard a proposal as illegal after the fact.
+    tiles = (
+        list(dict.fromkeys(legal_tiles))
+        if legal_tiles is not None
+        else all_tiles()
+    )
+
+    assigned: set[int] = set()
+    clusters: list[SpellCluster] = []
+    while len(clusters) < max_clusters:
+        best: (
+            tuple[tuple[float, ...], tuple[int, int], Point, list[EnemyThreat]]
+            | None
+        ) = None
+        for tile in tiles:
+            point = tile_centre(*tile)
+            covered = [
+                threat
+                for threat in threats
+                if threat.index not in assigned
+                and _distance(point, threat.point) <= radius + 1e-9
+            ]
+            if len(covered) < min_size:
+                continue
+            hitpoints = sum(threat.hitpoints for threat in covered)
+            damage = sum(
+                threat.estimated_tower_damage or 0.0 for threat in covered
+            )
+            key = (
+                float(len(covered)),
+                damage,
+                hitpoints,
+                -abs(point[0] - WIDTH / 2),
+                -point[1],
+                -point[0],
+            )
+            if best is None or key > best[0]:
+                best = (key, tile, point, covered)
+        if best is None:
+            break
+        _, tile, point, covered = best
+        member_indices = tuple(sorted(threat.index for threat in covered))
+        assigned.update(member_indices)
+        clusters.append(
+            SpellCluster(
+                tile_x=tile[0],
+                tile_y=tile[1],
+                point=point,
+                radius=radius,
+                member_indices=member_indices,
+                total_hitpoints=sum(threat.hitpoints for threat in covered),
+                total_estimated_tower_damage=sum(
+                    threat.estimated_tower_damage or 0.0 for threat in covered
+                ),
+            )
+        )
+    return clusters
+
+
+def assess_tactics(
+    state: State,
+    *,
+    catalog: Catalog,
+    settings: TacticalSettings | None = None,
+    opponent_level: int = 11,
+    arena: Arena | None = None,
+) -> TacticalAssessment:
+    """Recognise enemy threats, pushes and spell clusters from the state."""
+    tactical = settings or TacticalSettings()
+    arena = arena or default_arena()
+    assumptions: list[str] = [
+        "Enemy detections are treated as already-deployed single entities at their tile centres.",
+        "Time-to-tower uses the shortest legal arena path and assumes no defenders or further opponent plays.",
+        (
+            "Tactical role tags come from catalog statistics and explicit thresholds: "
+            f"tank HP >= {tactical.tank_hitpoints:g}, ranged range >= {tactical.ranged_min_range:g}, "
+            f"push grouping <= {tactical.push_group_distance:g} tiles, support radius <= {tactical.support_radius:g} tiles."
+        ),
+        f"Estimated tower damage covers the next {tactical.threat_horizon:g}s assuming an uninterrupted attack.",
+    ]
+    limitations: list[str] = []
+    threats: list[EnemyThreat] = []
+    for index, detection in enumerate(state.enemies):
+        threat = _build_threat(
+            state,
+            catalog=catalog,
+            settings=tactical,
+            opponent_level=opponent_level,
+            arena=arena,
+            index=index,
+            tile_x=detection.position.tile_x,
+            tile_y=detection.position.tile_y,
+            unit_key=detection.unit.name,
+            limitations=limitations,
+        )
+        if threat is not None:
+            threats.append(threat)
+    if not threats and state.enemies:
+        limitations.append(
+            "No enemy detections could be resolved into known units; no tactical situation was recognised."
+        )
+    pushes = _build_pushes(threats, tactical)
+    clusters = _find_spell_clusters(
+        threats,
+        radius=tactical.spell_cluster_radius,
+        min_size=tactical.min_spell_cluster,
+        max_clusters=tactical.max_clusters,
+    )
+    if pushes:
+        situation = (
+            "tank_push_with_support"
+            if any(push.has_support for push in pushes)
+            else "tank_push"
+        )
+    elif threats:
+        situation = "enemy_pressure"
+    else:
+        situation = "neutral"
+    if threats and all(threat.eta_to_tower is None for threat in threats):
+        limitations.append(
+            "No enemy movement speed was known; tower arrival times remain unestimated."
+        )
+    return TacticalAssessment(
+        situation=situation,
+        threats=tuple(threats),
+        pushes=tuple(pushes),
+        clusters=tuple(clusters),
+        assumptions=tuple(assumptions),
+        limitations=tuple(dict.fromkeys(limitations)),
+        settings=tactical.to_dict(),
+    )
+
+
+def _legal_near(
+    point: Point,
+    legal: set[tuple[int, int]],
+    *,
+    radius: int = 0,
+) -> list[tuple[int, int]]:
+    cx, cy = _nearest_tile(point)
+    tiles: list[tuple[int, int]] = []
+    for dx in range(-radius, radius + 1):
+        for dy in range(-radius, radius + 1):
+            tile = (cx + dx, cy + dy)
+            if tile in legal:
+                tiles.append(tile)
+    return sorted(set(tiles))
+
+
+def _pull_candidates(
+    assessment: TacticalAssessment,
+    *,
+    legal: set[tuple[int, int]],
+    settings: TacticalSettings,
+) -> list[PlacementCandidate]:
+    if not assessment.pushes:
+        return []
+    threats = assessment.threat_map()
+    ranked: list[tuple[float, str, int, int]] = []
+    for push in assessment.pushes:
+        anchor = threats.get(push.anchor_index)
+        if anchor is None or not anchor.targets_only_buildings:
+            # Only building-targeting attackers can be redirected by a
+            # building; other tanks and melee units are handled by
+            # interception placements instead.
+            continue
+        tower_point = TOWER_CENTRES[anchor.target_tower]
+        supports = [
+            threats[index]
+            for index in push.support_indices
+            if index in threats
+        ]
+        support_points = [threat.point for threat in supports]
+        seen: set[tuple[int, int]] = set()
+        for radius in (3.0, 4.0, 5.0, 6.0):
+            for step in range(24):
+                angle = 2.0 * math.pi * step / 24.0
+                ring_x = anchor.point[0] + radius * math.cos(angle)
+                ring_y = anchor.point[1] + radius * math.sin(angle)
+                for tile in _legal_near((ring_x, ring_y), legal, radius=0):
+                    if tile in seen:
+                        continue
+                    seen.add(tile)
+                    point = tile_centre(*tile)
+                    d_anchor = _distance(point, anchor.point)
+                    d_tower = _distance(point, tower_point)
+                    # A building only pulls a building-targeting attacker
+                    # when it is closer to the attacker than the tower the
+                    # attacker is currently heading for.
+                    if d_anchor >= d_tower:
+                        continue
+                    # Place toward our side (smaller y), never behind the
+                    # attacker on the enemy side of the attack path.
+                    if point[1] >= anchor.point[1] - 0.25:
+                        continue
+                    clearance = (
+                        min(
+                            _distance(point, support)
+                            for support in support_points
+                        )
+                        if support_points
+                        else 0.0
+                    )
+                    centre_pull = (
+                        point[0] - anchor.point[0]
+                        if anchor.point[0] < WIDTH / 2
+                        else anchor.point[0] - point[0]
+                    )
+                    # Prefer a classical side/centre pull about four tiles
+                    # from the attacker, clear of the supporting units and
+                    # a few tiles in front of the threatened tower.
+                    score = (
+                        0.55 * clearance
+                        + 0.35 * centre_pull
+                        - 0.35 * abs(radius - 4.0)
+                        - 0.05 * abs(d_tower - 5.5)
+                        - 0.02 * d_anchor
+                    )
+                    reason = (
+                        "tactical_pull_building: redirect "
+                        f"{anchor.card_key} away from {anchor.target_tower}"
+                    )
+                    if supports:
+                        reason += " and its support"
+                    ranked.append((score, reason, tile[0], tile[1]))
+    ranked.sort(key=lambda item: (-item[0], item[1], item[2], item[3]))
+    result: list[PlacementCandidate] = []
+    used: set[tuple[int, int]] = set()
+    for _score, reason, x, y in ranked:
+        if (x, y) in used:
+            continue
+        used.add((x, y))
+        result.append(PlacementCandidate(x, y, tile_centre(x, y), reason))
+        if len(result) >= settings.max_placements:
+            break
+    return result
+
+
+def _intercept_candidates(
+    assessment: TacticalAssessment,
+    *,
+    own_stats: UnitStats,
+    legal: set[tuple[int, int]],
+    settings: TacticalSettings,
+) -> list[PlacementCandidate]:
+    if not assessment.threats:
+        return []
+    threats = assessment.threat_map()
+    can_air = bool(own_stats.attacks_air)
+    own_range = own_stats.range or 1.0
+    own_is_ranged = own_range >= settings.ranged_min_range
+    own_radius = own_stats.collision_radius or 0.0
+
+    # Build target list: push anchors and their support units first, then
+    # any remaining detected enemy.
+    targets: list[tuple[EnemyThreat, str]] = []
+    for push in assessment.pushes:
+        anchor = threats.get(push.anchor_index)
+        if anchor is not None and (can_air or not anchor.flying):
+            targets.append((anchor, f"engage {anchor.card_key}"))
+        for support_index in push.support_indices:
+            support = threats.get(support_index)
+            if support is None or (not can_air and support.flying):
+                continue
+            targets.append(
+                (
+                    support,
+                    f"intercept {support.card_key} supporting {push.anchor_card_key}",
+                )
+            )
+    seen_targets = {threat.index for threat, _ in targets}
+    for threat in assessment.threats:
+        if threat.index in seen_targets:
+            continue
+        if not can_air and threat.flying:
+            continue
+        targets.append((threat, f"engage {threat.card_key}"))
+
+    ranked: list[tuple[float, str, int, int]] = []
+    for target, label in targets:
+        others = [
+            threat
+            for threat in assessment.threats
+            if threat.index != target.index
+        ]
+        target_reach = mechanics.effective_reach(
+            target.attack_range or 0.0,
+            target.collision_radius or 0.5,
+            own_radius,
+        )
+        if own_is_ranged:
+            own_reach = mechanics.effective_reach(
+                own_range,
+                own_radius,
+                target.collision_radius or 0.0,
+            )
+            radii = sorted(
+                {
+                    max(2.5, own_reach * 0.5),
+                    max(3.0, own_reach * 0.75),
+                    max(3.5, own_reach * 0.95),
+                }
+            )
+        else:
+            own_reach = target_reach
+            radii = [1.5, 2.5]
+        other_reaches = [
+            mechanics.effective_reach(
+                other.attack_range or 0.0,
+                other.collision_radius or 0.5,
+                own_radius,
+            )
+            for other in others
+        ]
+        for radius in radii:
+            for step in range(24):
+                angle = 2.0 * math.pi * step / 24.0
+                ring_x = target.point[0] + radius * math.cos(angle)
+                ring_y = target.point[1] + radius * math.sin(angle)
+                for tile in _legal_near((ring_x, ring_y), legal, radius=0):
+                    point = tile_centre(*tile)
+                    distance = _distance(point, target.point)
+                    if own_is_ranged and distance > own_reach + 0.75:
+                        # Too far outside this defender's attack reach to
+                        # contribute; the wider ring snap can drift.
+                        continue
+                    # Prefer our side of the target so the defender meets
+                    # the push before it reaches the tower.
+                    own_side = target.point[1] - point[1]
+                    if own_side < 0.25:
+                        continue
+                    safe = distance - target_reach
+                    # Safety from every other enemy, measured relative to
+                    # that enemy's reach. Positive means it cannot hit the
+                    # defender where it stands.
+                    min_other_safety = (
+                        min(
+                            _distance(point, other.point) - reach
+                            for other, reach in zip(
+                                others, other_reaches, strict=True
+                            )
+                        )
+                        if others
+                        else 10.0
+                    )
+                    # Ranged defenders value standing outside enemy reach;
+                    # melee defenders value closing the distance while
+                    # avoiding other enemies' reach.
+                    if own_is_ranged:
+                        score = (
+                            0.8 * min(safe, 2.0)
+                            + 0.9 * max(min_other_safety, -4.0)
+                            - 0.08 * abs(distance - own_reach * 0.7)
+                            + 0.1 * min(own_side, 3.0)
+                        )
+                    else:
+                        score = (
+                            1.0 * max(min_other_safety, -4.0)
+                            - 0.45 * abs(distance - 2.0)
+                            + 0.1 * min(own_side, 3.0)
+                        )
+                    reason = f"tactical_intercept_{target.card_key}: {label}"
+                    if target.flying:
+                        reason += " (air)"
+                    ranked.append((score, reason, tile[0], tile[1]))
+    ranked.sort(key=lambda item: (-item[0], item[1], item[2], item[3]))
+    max_placements = settings.max_placements
+    selected: list[tuple[int, float, str, int, int]] = []
+    used: set[tuple[int, int]] = set()
+    for order, (score, reason, x, y) in enumerate(ranked):
+        if (x, y) in used:
+            continue
+        used.add((x, y))
+        selected.append((order, score, reason, x, y))
+        if len(selected) >= max_placements:
+            break
+    # Keep at least one placement aimed at a support unit when one exists
+    # and there is room for more than a single proposal, without forcing it
+    # ahead of a geometrically better intercept.
+    support_labels = [
+        label for _, label in targets if label.startswith("intercept ")
+    ]
+    if support_labels and max_placements > 1:
+        wanted = f"intercept {support_labels[0][len('intercept ') :]}"
+        if not any(wanted in item[2] for item in selected):
+            for order, (score, reason, x, y) in enumerate(ranked):
+                if wanted not in reason or (x, y) in used:
+                    continue
+                if len(selected) >= max_placements:
+                    _, _, _, dropped_x, dropped_y = selected.pop()
+                    used.discard((dropped_x, dropped_y))
+                used.add((x, y))
+                selected.append((order, score, reason, x, y))
+                break
+    selected.sort(key=lambda item: item[0])
+    return [
+        PlacementCandidate(x, y, tile_centre(x, y), reason)
+        for _, _, reason, x, y in selected[:max_placements]
+    ]
+
+
+def tactical_placements_for_card(
+    assessment: TacticalAssessment,
+    *,
+    card_info: CardInfo,
+    catalog: Catalog,
+    level: int,
+    legal_tiles: Sequence[tuple[int, int]],
+    settings: TacticalSettings | None = None,
+    spell: SpellStats | None = None,
+) -> list[PlacementCandidate]:
+    """Geometry-aware placement proposals for one card, still unscored."""
+    tactical = settings or TacticalSettings()
+    legal = set(legal_tiles)
+    if not legal:
+        return []
+    if card_info.spell is not None:
+        damage_spell = spell is not None and (
+            spell.damage is not None or spell.crown_tower_damage is not None
+        )
+        if not damage_spell:
+            return []
+        radius = (
+            spell.radius
+            if spell is not None and spell.radius is not None
+            else tactical.spell_cluster_radius
+        )
+        clusters = _find_spell_clusters(
+            assessment.threats,
+            radius=radius,
+            min_size=tactical.min_spell_cluster,
+            max_clusters=tactical.max_clusters,
+            legal_tiles=sorted(legal),
+        )
+        result: list[PlacementCandidate] = []
+        for cluster in clusters:
+            if (cluster.tile_x, cluster.tile_y) not in legal:
+                continue
+            result.append(
+                PlacementCandidate(
+                    cluster.tile_x,
+                    cluster.tile_y,
+                    cluster.point,
+                    f"tactical_spell_cluster: hit {cluster.count} enemy units",
+                )
+            )
+            if len(result) >= tactical.max_placements:
+                break
+        return result
+
+    if card_info.card_type == "building":
+        return _pull_candidates(assessment, legal=legal, settings=tactical)
+
+    unit_key = card_info.primary_unit
+    if unit_key is None:
+        return []
+    try:
+        stats = catalog.unit_stats(card_info.key, unit_key, level)
+    except CatalogError:
+        return []
+    return _intercept_candidates(
+        assessment,
+        own_stats=stats,
+        legal=legal,
+        settings=tactical,
+    )
+
+
+__all__ = [
+    "EnemyThreat",
+    "PushThreat",
+    "SpellCluster",
+    "TacticalAssessment",
+    "TacticalSettings",
+    "assess_tactics",
+    "tactical_placements_for_card",
+]

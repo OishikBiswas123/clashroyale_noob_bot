@@ -11,6 +11,10 @@ from clashroyale_noob_bot.intelligence.simulator import (
     TowerSetup,
     run_simulation,
 )
+from clashroyale_noob_bot.intelligence.strategy import (
+    ScenarioError,
+    scenario_from_dict,
+)
 
 
 @pytest.fixture(scope="module")
@@ -227,3 +231,97 @@ def test_unknown_spell_effect_is_reported_not_silently_ignored() -> None:
     result = run_simulation(scenario)
     assert not result.complete
     assert any("clone" in reason for reason in result.incomplete_reasons)
+
+
+def test_delayed_spawn_waits_before_deploying_and_attacking(
+    catalog: Catalog,
+) -> None:
+    scenario = Scenario(
+        allies=(
+            _spawn(
+                Side.ALLY, "archers", "archer", 3.5, 22.0, count=1, delay=1.0
+            ),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        duration=4.0,
+    )
+    result = run_simulation(scenario, catalog=catalog)
+    assert result.complete
+    spawns = [event for event in result.events if event.kind == "spawn"]
+    assert [(event.time, event.side) for event in spawns] == [(1.0, "ally")]
+    ally_attacks = [
+        event.time
+        for event in result.events
+        if event.kind == "attack" and event.side == "ally"
+    ]
+    assert ally_attacks
+    # Delayed spawn at 1.0 + 1.0s deploy + 0.4s first-hit delay.
+    assert ally_attacks[0] == pytest.approx(2.4)
+
+
+def test_delayed_spawn_beyond_horizon_is_reported(catalog: Catalog) -> None:
+    scenario = Scenario(
+        allies=(
+            _spawn(
+                Side.ALLY, "archers", "archer", 3.5, 22.0, count=1, delay=5.0
+            ),
+        ),
+        duration=1.0,
+    )
+    result = run_simulation(scenario, catalog=catalog)
+    assert not result.complete
+    assert any(
+        "unit spawns were scheduled after the simulation horizon" in reason
+        for reason in result.incomplete_reasons
+    )
+    assert not [event for event in result.events if event.kind == "spawn"]
+
+
+def test_scenario_from_dict_parses_and_validates_delays() -> None:
+    scenario = scenario_from_dict(
+        {
+            "allies": [
+                {
+                    "card": "archers",
+                    "unit": "archer",
+                    "tile": [3, 14],
+                    "delay": 1.25,
+                }
+            ],
+            "spells": [
+                {
+                    "card": "fireball",
+                    "point": [9.0, 16.0],
+                    "delay": 0.5,
+                }
+            ],
+            "duration": 2.0,
+        }
+    )
+    assert scenario.allies[0].delay == pytest.approx(1.25)
+    assert scenario.spells[0].delay == pytest.approx(0.5)
+    with pytest.raises(ScenarioError, match=r"delay must be >= 0"):
+        scenario_from_dict(
+            {
+                "allies": [
+                    {
+                        "card": "archers",
+                        "unit": "archer",
+                        "tile": [3, 14],
+                        "delay": -0.1,
+                    }
+                ]
+            }
+        )
+    with pytest.raises(ScenarioError, match=r"delay must be a number"):
+        scenario_from_dict(
+            {
+                "spells": [
+                    {
+                        "card": "fireball",
+                        "point": [9.0, 16.0],
+                        "delay": "soon",
+                    }
+                ]
+            }
+        )

@@ -42,6 +42,12 @@ from clashroyale_noob_bot.intelligence.simulator import (
     TowerSetup,
     run_simulation,
 )
+from clashroyale_noob_bot.intelligence.tactics import (
+    TacticalAssessment,
+    TacticalSettings,
+    assess_tactics,
+    tactical_placements_for_card,
+)
 
 if TYPE_CHECKING:
     from clashroyale_noob_bot.game.cards import Card
@@ -128,10 +134,15 @@ class StrategySettings:
     own_level: int = 11
     opponent_level: int = 11
     tower_level: int = 11
-    horizon: float = 4.0
+    horizon: float = 6.0
     dt: float = 0.1
     max_candidates_per_card: int = 8
     weights: StrategyWeights = field(default_factory=StrategyWeights)
+    tactical: bool = True
+    tactics: TacticalSettings = field(default_factory=TacticalSettings)
+    planning: bool = True
+    follow_up_delay: float = 1.0
+    max_plan_pairs: int = 12
 
     def __post_init__(self) -> None:
         for name in ("own_level", "opponent_level", "tower_level"):
@@ -144,6 +155,20 @@ class StrategySettings:
         if self.max_candidates_per_card < 1:
             raise ValueError(
                 "Strategy setting max_candidates_per_card must be >= 1"
+            )
+        if not math.isfinite(self.follow_up_delay) or (
+            self.follow_up_delay < 0
+        ):
+            raise ValueError(
+                "Strategy setting follow_up_delay must be non-negative"
+            )
+        if self.max_plan_pairs < 0:
+            raise ValueError("Strategy setting max_plan_pairs must be >= 0")
+        if not isinstance(self.tactical, bool) or not isinstance(
+            self.planning, bool
+        ):
+            raise ValueError(
+                "Strategy settings tactical and planning must be true or false"
             )
 
     @classmethod
@@ -172,13 +197,24 @@ class StrategySettings:
             ),
             elixir_spent=_weight_from(values, nested, "elixir_spent", 1.25),
         )
+        raw_tactics = values.get("tactics", {})
+        if not isinstance(raw_tactics, Mapping):
+            raise ValueError("Strategy setting tactics must be a mapping")
+        tactical_raw = values.get("tactical", True)
+        planning_raw = values.get("planning", True)
+        if not isinstance(tactical_raw, bool) or not isinstance(
+            planning_raw, bool
+        ):
+            raise ValueError(
+                "Strategy settings tactical and planning must be true or false"
+            )
         return cls(
             own_level=int(_number(values, "own_level", 11, integer=True)),
             opponent_level=int(
                 _number(values, "opponent_level", 11, integer=True)
             ),
             tower_level=int(_number(values, "tower_level", 11, integer=True)),
-            horizon=_number(values, "horizon", 4.0),
+            horizon=_number(values, "horizon", 6.0),
             dt=_number(values, "dt", 0.1),
             max_candidates_per_card=int(
                 _number(
@@ -189,6 +225,13 @@ class StrategySettings:
                 )
             ),
             weights=weights,
+            tactical=tactical_raw,
+            tactics=TacticalSettings.from_dict(raw_tactics),
+            planning=planning_raw,
+            follow_up_delay=_number(values, "follow_up_delay", 1.0),
+            max_plan_pairs=int(
+                _number(values, "max_plan_pairs", 12, integer=True)
+            ),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -200,6 +243,11 @@ class StrategySettings:
             "dt": self.dt,
             "max_candidates_per_card": self.max_candidates_per_card,
             "weights": self.weights.as_dict(),
+            "tactical": self.tactical,
+            "tactics": self.tactics.to_dict(),
+            "planning": self.planning,
+            "follow_up_delay": self.follow_up_delay,
+            "max_plan_pairs": self.max_plan_pairs,
         }
 
 
@@ -318,6 +366,7 @@ class CandidateRecord:
     assumptions: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
     explanation: tuple[str, ...] = ()
+    placement_reason: str = ""
 
     @property
     def is_no_op(self) -> bool:
@@ -331,7 +380,81 @@ class CandidateRecord:
             "card_key": self.card_key,
             "tile_x": self.tile_x,
             "tile_y": self.tile_y,
+            "placement_reason": self.placement_reason,
             "cost": self.cost,
+            "score": round(self.score, 4),
+            "terms": {
+                key: round(value, 4) for key, value in self.terms.items()
+            },
+            "outcome": {
+                key: round(value, 4) for key, value in self.outcome.items()
+            },
+            "delta_vs_do_nothing": {
+                key: round(value, 4) for key, value in self.delta.items()
+            },
+            "simulation": self.simulation.to_dict(),
+            "assumptions": list(self.assumptions),
+            "limitations": list(self.limitations),
+            "explanation": list(self.explanation),
+        }
+
+
+@dataclass(frozen=True)
+class TacticalPlan:
+    """A simulated two-card sequence: first play now, follow-up later."""
+
+    label: str
+    kind: str
+    first_hand_index: int
+    first_card_key: str
+    first_tile_x: int
+    first_tile_y: int
+    first_cost: float
+    first_placement_reason: str
+    follow_up_hand_index: int
+    follow_up_card_key: str
+    follow_up_tile_x: int
+    follow_up_tile_y: int
+    follow_up_cost: float
+    follow_up_placement_reason: str
+    follow_up_delay: float
+    total_cost: float
+    score: float
+    outcome: dict[str, float]
+    delta: dict[str, float]
+    simulation: SimulationSummary
+    terms: dict[str, float] = field(default_factory=dict)
+    assumptions: tuple[str, ...] = ()
+    limitations: tuple[str, ...] = ()
+    explanation: tuple[str, ...] = ()
+
+    def first_play(self) -> plays.Play:
+        return plays.Play(
+            self.first_hand_index, self.first_tile_x, self.first_tile_y
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "label": self.label,
+            "kind": self.kind,
+            "first": {
+                "hand_index": self.first_hand_index,
+                "card_key": self.first_card_key,
+                "tile_x": self.first_tile_x,
+                "tile_y": self.first_tile_y,
+                "cost": self.first_cost,
+                "placement_reason": self.first_placement_reason,
+            },
+            "follow_up": {
+                "hand_index": self.follow_up_hand_index,
+                "card_key": self.follow_up_card_key,
+                "tile_x": self.follow_up_tile_x,
+                "tile_y": self.follow_up_tile_y,
+                "cost": self.follow_up_cost,
+                "placement_reason": self.follow_up_placement_reason,
+                "delay": self.follow_up_delay,
+            },
+            "total_cost": self.total_cost,
             "score": round(self.score, 4),
             "terms": {
                 key: round(value, 4) for key, value in self.terms.items()
@@ -361,7 +484,11 @@ class DecisionRecord:
     assumptions: tuple[str, ...]
     limitations: tuple[str, ...]
     explanation: tuple[str, ...]
+    decision_basis: str = "none"
     settings: dict[str, object] = field(default_factory=dict)
+    chosen_plan: TacticalPlan | None = None
+    plans: tuple[TacticalPlan, ...] = ()
+    tactics: dict[str, object] = field(default_factory=dict)
 
     @property
     def chosen_card(self) -> str | None:
@@ -369,6 +496,8 @@ class DecisionRecord:
 
     @property
     def chosen_score(self) -> float:
+        if self.chosen_plan is not None:
+            return self.chosen_plan.score
         return 0.0 if self.chosen is None else self.chosen.score
 
     def to_play(self) -> plays.Play | None:
@@ -388,9 +517,17 @@ class DecisionRecord:
             "decision": (
                 "do_nothing" if self.chosen is None else self.chosen.card_key
             ),
+            "decision_basis": self.decision_basis,
             "chosen_card": self.chosen_card,
             "chosen_score": round(self.chosen_score, 4),
             "chosen": None if self.chosen is None else self.chosen.to_dict(),
+            "chosen_plan": (
+                None
+                if self.chosen_plan is None
+                else self.chosen_plan.to_dict()
+            ),
+            "plans": [plan.to_dict() for plan in self.plans],
+            "tactics": self.tactics,
             "no_op": self.no_op.to_dict(),
             "candidates": [item.to_dict() for item in self.candidates],
             "horizon": self.horizon,
@@ -426,6 +563,7 @@ def _build_base_scenario(
         "Unit detections are treated as one entity per detection at its tile centre; detection noise and counts are not modelled.",
         "Movement speed conversion: 60 game speed units = 1 tile/s (derived estimate).",
         f"Simulated {settings.horizon:.1f}s ahead at {settings.dt:.2f}s steps.",
+        "A play is valued only for damage or kills inside the simulation horizon; setup or tempo that pays off later is not scored.",
     ]
     limitations: list[str] = []
     towers: list[TowerSetup] = []
@@ -559,12 +697,14 @@ def _card_limitations(card: Card, info: CardInfo) -> list[str]:
     return limitations
 
 
-def _scenario_for_candidate(
+def _add_card_to_scenario(
     base: Scenario,
     card: Card,
     info: CardInfo,
     point: Point,
     level: int,
+    *,
+    delay: float = 0.0,
 ) -> Scenario:
     if info.spell is not None:
         cast = SpellCast(
@@ -572,6 +712,7 @@ def _scenario_for_candidate(
             card_key=card.name,
             point=point,
             level=level,
+            delay=delay,
         )
         return Scenario(
             allies=base.allies,
@@ -589,6 +730,7 @@ def _scenario_for_candidate(
             point=point,
             level=level,
             count=count,
+            delay=delay,
         )
         for unit_key, count in _card_spawns(info)
     )
@@ -600,6 +742,16 @@ def _scenario_for_candidate(
         duration=base.duration,
         dt=base.dt,
     )
+
+
+def _scenario_for_candidate(
+    base: Scenario,
+    card: Card,
+    info: CardInfo,
+    point: Point,
+    level: int,
+) -> Scenario:
+    return _add_card_to_scenario(base, card, info, point, level)
 
 
 def _format_number(value: float) -> str:
@@ -631,6 +783,199 @@ def _candidate_explanation(
     )
 
 
+@dataclass(frozen=True)
+class _EvaluatedCandidate:
+    record: CandidateRecord
+    card: Card
+    info: CardInfo
+    placement: PlacementCandidate
+    cost: float
+
+
+def _evaluate_plans(
+    *,
+    state: State,
+    base_scenario: Scenario,
+    baseline_outcome: dict[str, float],
+    evaluated: Sequence[_EvaluatedCandidate],
+    catalog: Catalog,
+    settings: StrategySettings,
+    weights: StrategyWeights,
+) -> list[TacticalPlan]:
+    """Simulate a bounded set of two-card sequences.
+
+    A pair is only tried when both cards are in hand, distinct and their
+    total cost fits the elixir on screen. The follow-up is spawned after
+    ``settings.follow_up_delay`` so the pair is not pretending two cards can
+    land on the same tick.
+    """
+    if (
+        not settings.planning
+        or settings.max_plan_pairs < 1
+        or len(evaluated) < 2
+    ):
+        return []
+
+    def order(item: _EvaluatedCandidate) -> tuple[object, ...]:
+        return (
+            -item.record.score,
+            item.record.label,
+            item.record.hand_index
+            if item.record.hand_index is not None
+            else -1,
+        )
+
+    ordered = sorted(evaluated, key=order)
+    best_per_hand: dict[int, _EvaluatedCandidate] = {}
+    best_tactical_per_hand: dict[int, _EvaluatedCandidate] = {}
+    for item in ordered:
+        hand_index = item.record.hand_index
+        if hand_index is None:
+            continue
+        if hand_index not in best_per_hand:
+            best_per_hand[hand_index] = item
+        if (
+            item.placement.reason.startswith("tactical_")
+            and hand_index not in best_tactical_per_hand
+        ):
+            best_tactical_per_hand[hand_index] = item
+    # As the first play of a plan, prefer the card's best geometry-aware
+    # placement (pull, intercept or spell cluster) when one exists; it is
+    # often the setup play whose value only appears with a follow-up. Keep
+    # one first candidate per hand so the bounded pair budget covers every
+    # distinct card in hand.
+    firsts = [
+        best_tactical_per_hand.get(hand, item)
+        for hand, item in best_per_hand.items()
+    ]
+    firsts.sort(key=order)
+    seconds = sorted(best_per_hand.values(), key=order)
+
+    pairs: list[tuple[_EvaluatedCandidate, _EvaluatedCandidate]] = []
+    for first in firsts:
+        for second in seconds:
+            if first.record.hand_index == second.record.hand_index:
+                continue
+            if first.cost + second.cost > state.elixir + 1e-9:
+                continue
+            pairs.append((first, second))
+            if len(pairs) >= settings.max_plan_pairs:
+                break
+        if len(pairs) >= settings.max_plan_pairs:
+            break
+
+    plans: list[TacticalPlan] = []
+    for first, second in pairs:
+        total_cost = first.cost + second.cost
+        scenario = _add_card_to_scenario(
+            base_scenario,
+            first.card,
+            first.info,
+            first.placement.point,
+            settings.own_level,
+            delay=0.0,
+        )
+        scenario = _add_card_to_scenario(
+            scenario,
+            second.card,
+            second.info,
+            second.placement.point,
+            settings.own_level,
+            delay=settings.follow_up_delay,
+        )
+        result = run_simulation(scenario, catalog=catalog)
+        outcome = outcome_vector(result, elixir_spent=total_cost)
+        delta = {
+            key: outcome.get(key, 0.0) - baseline_outcome.get(key, 0.0)
+            for key in outcome
+        }
+        terms = score_terms(delta, cost=total_cost, weights=weights)
+        score = sum(terms.values())
+        reason = first.placement.reason
+        if reason.startswith("tactical_pull_building"):
+            kind = "pull_then_follow_up"
+        elif reason.startswith("tactical_intercept"):
+            kind = "intercept_then_follow_up"
+        elif reason.startswith("tactical_spell_cluster"):
+            kind = "spell_then_follow_up"
+        else:
+            kind = "two_card_plan"
+        label = (
+            f"{first.card.name} at "
+            f"({first.placement.tile_x}, {first.placement.tile_y}) + "
+            f"{second.card.name} at "
+            f"({second.placement.tile_x}, {second.placement.tile_y})"
+        )
+        limitations = tuple(
+            dict.fromkeys(
+                (
+                    *first.record.limitations,
+                    *second.record.limitations,
+                    *result.incomplete_reasons,
+                )
+            )
+        )
+        assumption = (
+            "Two-card plan assumes the first play lands and the follow-up "
+            f"card is still in hand and affordable {settings.follow_up_delay:.2f}s "
+            "later, without reacting to new frames or opponent plays."
+        )
+        explanation = (
+            (
+                f"Plan {label} scored {score:+.2f} versus doing nothing over "
+                f"{settings.horizon:.1f}s (total cost {total_cost:g})."
+            ),
+            (
+                "First play: "
+                f"{first.record.label} "
+                f"({first.placement.reason or 'candidate'}); follow-up: "
+                f"{second.record.label} "
+                f"({second.placement.reason or 'candidate'}) after "
+                f"{settings.follow_up_delay:.2f}s."
+            ),
+            (
+                "Plan result: enemy tower damage "
+                f"{_format_number(outcome.get('enemy_tower_damage', 0.0))}, "
+                "enemy unit damage "
+                f"{_format_number(outcome.get('enemy_unit_damage', 0.0))}, "
+                "ally tower damage "
+                f"{_format_number(outcome.get('ally_tower_damage', 0.0))}, "
+                "ally unit damage "
+                f"{_format_number(outcome.get('ally_unit_damage', 0.0))}; "
+                f"charges both card costs ({total_cost:g})."
+            ),
+        )
+        plans.append(
+            TacticalPlan(
+                label=label,
+                kind=kind,
+                first_hand_index=int(first.record.hand_index or 0),
+                first_card_key=first.card.name,
+                first_tile_x=first.placement.tile_x,
+                first_tile_y=first.placement.tile_y,
+                first_cost=first.cost,
+                first_placement_reason=first.placement.reason,
+                follow_up_hand_index=int(second.record.hand_index or 0),
+                follow_up_card_key=second.card.name,
+                follow_up_tile_x=second.placement.tile_x,
+                follow_up_tile_y=second.placement.tile_y,
+                follow_up_cost=second.cost,
+                follow_up_placement_reason=second.placement.reason,
+                follow_up_delay=settings.follow_up_delay,
+                total_cost=total_cost,
+                score=score,
+                outcome=outcome,
+                delta=delta,
+                simulation=SimulationSummary.of(result),
+                terms=terms,
+                assumptions=(assumption,),
+                limitations=limitations,
+                explanation=explanation,
+            )
+        )
+    return sorted(plans, key=lambda plan: (-plan.score, plan.label))
+
+
 class StrategyEngine:
     """Evaluates live battle states with the catalog and simulator."""
 
@@ -650,6 +995,28 @@ class StrategyEngine:
         base_scenario, assumptions, limitations = _build_base_scenario(
             state, settings, catalog
         )
+        limitations_list = list(limitations)
+        if settings.tactical:
+            assessment = assess_tactics(
+                state,
+                catalog=catalog,
+                settings=settings.tactics,
+                opponent_level=settings.opponent_level,
+            )
+            assumptions.extend(assessment.assumptions)
+            for reason in assessment.limitations:
+                if reason not in limitations_list:
+                    limitations_list.append(reason)
+        else:
+            assessment = TacticalAssessment(
+                situation="neutral",
+                threats=(),
+                pushes=(),
+                clusters=(),
+                assumptions=(),
+                limitations=(),
+                settings=settings.tactics.to_dict(),
+            )
         baseline_result = run_simulation(base_scenario, catalog=catalog)
         baseline_outcome = outcome_vector(baseline_result, elixir_spent=0.0)
         baseline_terms = score_terms(
@@ -657,7 +1024,6 @@ class StrategyEngine:
             cost=0.0,
             weights=weights,
         )
-        limitations_list = list(limitations)
         for reason in baseline_result.incomplete_reasons:
             if reason not in limitations_list:
                 limitations_list.append(reason)
@@ -680,7 +1046,7 @@ class StrategyEngine:
                 f"Doing nothing is the baseline: score 0.0, ally tower damage {baseline_outcome['ally_tower_damage']} and enemy tower damage {baseline_outcome['enemy_tower_damage']} over {baseline_result.duration:.1f}s.",
             ),
         )
-        candidates: list[CandidateRecord] = [no_op]
+        evaluated: list[_EvaluatedCandidate] = []
         points = _candidate_points(state)
         left_dead = state.towers.left_enemy_princess.hp == 0
         right_dead = state.towers.right_enemy_princess.hp == 0
@@ -699,19 +1065,48 @@ class StrategyEngine:
             for reason in card_limitations:
                 if reason not in limitations_list:
                     limitations_list.append(reason)
-            placements = candidate_placements(
+            legal = {(int(x), int(y)) for x, y in plays.tiles_for(card, state)}
+            tentative_placements = candidate_placements(
                 target_anywhere=card.target_anywhere,
                 points=points,
                 left_enemy_princess_destroyed=left_dead,
                 right_enemy_princess_destroyed=right_dead,
                 max_candidates=max(1, settings.max_candidates_per_card),
             )
-            legal = {(int(x), int(y)) for x, y in plays.tiles_for(card, state)}
-            legal_placements: list[PlacementCandidate] = [
-                placement
-                for placement in placements
-                if (placement.tile_x, placement.tile_y) in legal
-            ]
+            tactical_placements: list[PlacementCandidate] = []
+            if settings.tactical:
+                spell = None
+                if info.spell is not None:
+                    try:
+                        spell = catalog.spell_stats(
+                            card.name, settings.own_level
+                        )
+                    except CatalogError:
+                        spell = None
+                tactical_placements = tactical_placements_for_card(
+                    assessment,
+                    card_info=info,
+                    catalog=catalog,
+                    level=settings.own_level,
+                    legal_tiles=sorted(legal),
+                    settings=settings.tactics,
+                    spell=spell,
+                )
+            legal_placements: list[PlacementCandidate] = []
+            seen_tiles: set[tuple[int, int]] = set()
+            for placement in (
+                *tactical_placements,
+                *tentative_placements,
+            ):
+                tile = (placement.tile_x, placement.tile_y)
+                if tile not in legal or tile in seen_tiles:
+                    continue
+                seen_tiles.add(tile)
+                legal_placements.append(placement)
+                if len(legal_placements) >= max(
+                    1, settings.max_candidates_per_card
+                ):
+                    break
             if not legal_placements:
                 legal_placements = [
                     PlacementCandidate(
@@ -772,6 +1167,7 @@ class StrategyEngine:
                     assumptions=tuple(assumptions),
                     limitations=candidate_limitations,
                     explanation=(),
+                    placement_reason=placement.reason,
                 )
                 record_with_explanation = CandidateRecord(
                     **{
@@ -781,21 +1177,78 @@ class StrategyEngine:
                         ),
                     }
                 )
-                candidates.append(record_with_explanation)
+                evaluated.append(
+                    _EvaluatedCandidate(
+                        record=record_with_explanation,
+                        card=card,
+                        info=info,
+                        placement=placement,
+                        cost=cost,
+                    )
+                )
 
         ranked = sorted(
-            candidates[1:],
+            (item.record for item in evaluated),
             key=lambda item: (
                 -item.score,
                 item.label,
                 item.hand_index if item.hand_index is not None else -1,
             ),
         )
-        chosen = ranked[0] if ranked and ranked[0].score > 1e-9 else None
+        best_single = ranked[0] if ranked and ranked[0].score > 1e-9 else None
+        plans = _evaluate_plans(
+            state=state,
+            base_scenario=base_scenario,
+            baseline_outcome=baseline_outcome,
+            evaluated=evaluated,
+            catalog=catalog,
+            settings=settings,
+            weights=weights,
+        )
+        best_plan = plans[0] if plans and plans[0].score > 1e-9 else None
+        chosen: CandidateRecord | None = None
+        chosen_plan: TacticalPlan | None = None
+        # A plan is only allowed to drive the choice when no single card
+        # already pays for itself. This keeps a clear single play intact
+        # and uses planning for genuine combinations (for example a pull
+        # whose value only appears once the damage dealer follows up).
+        if best_single is not None:
+            chosen = best_single
+        elif best_plan is not None:
+            chosen = next(
+                (
+                    item.record
+                    for item in evaluated
+                    if item.record.hand_index == best_plan.first_hand_index
+                    and item.record.tile_x == best_plan.first_tile_x
+                    and item.record.tile_y == best_plan.first_tile_y
+                ),
+                None,
+            )
+            if chosen is not None:
+                chosen_plan = best_plan
+                for reason in best_plan.limitations:
+                    if reason not in limitations_list:
+                        limitations_list.append(reason)
+
         explanation: list[str] = [
             f"Compared {len(ranked)} candidate placements against doing nothing over {settings.horizon:.1f}s ({baseline_result.duration:.1f}s simulated, {baseline_result.ticks} ticks)."
         ]
-        if chosen is not None:
+        if chosen_plan is not None:
+            assert chosen is not None
+            explanation.append(
+                f"Chose the first play of plan {chosen_plan.label} "
+                f"(plan score {chosen_plan.score:+.2f}; this card alone "
+                f"scores {chosen.score:+.2f})."
+            )
+            explanation.extend(chosen_plan.explanation)
+            other_plans = [plan for plan in plans if plan is not chosen_plan]
+            if other_plans:
+                explanation.append(
+                    f"Next best plan: {other_plans[0].label} with "
+                    f"{other_plans[0].score:+.2f}."
+                )
+        elif chosen is not None:
             explanation.extend(chosen.explanation)
             if len(ranked) > 1:
                 explanation.append(
@@ -807,12 +1260,38 @@ class StrategyEngine:
                 "Doing nothing scored 0.00; no candidate play produced a "
                 "positive calculated improvement."
             )
+            if plans:
+                explanation.append(
+                    f"The best two-card plan scored {plans[0].score:+.2f}; "
+                    "no plan beat doing nothing."
+                )
+        if settings.tactical and (
+            assessment.threats
+            or assessment.clusters
+            or assessment.situation != "neutral"
+        ):
+            push_text = (
+                f", {len(assessment.pushes)} recognised push(es)"
+                if assessment.pushes
+                else ""
+            )
+            explanation.append(
+                f"Tactical assessment: {assessment.situation}; "
+                f"{len(assessment.threats)} resolved enemy unit(s)"
+                f"{push_text}, {len(assessment.clusters)} spell "
+                "cluster(s)."
+            )
         if limitations_list:
             explanation.append(
                 "Calculation limitations: "
                 + "; ".join(limitations_list[:5])
                 + (" ..." if len(limitations_list) > 5 else "")
             )
+        decision_basis = (
+            "plan"
+            if chosen_plan is not None
+            else ("candidate" if chosen is not None else "none")
+        )
         return DecisionRecord(
             chosen=chosen,
             no_op=no_op,
@@ -821,10 +1300,14 @@ class StrategyEngine:
             dt=settings.dt,
             elixir=state.elixir,
             weights=weights.as_dict(),
-            assumptions=tuple(assumptions),
+            assumptions=tuple(dict.fromkeys(assumptions)),
             limitations=tuple(limitations_list),
             explanation=tuple(explanation),
             settings=settings.to_dict(),
+            chosen_plan=chosen_plan,
+            plans=tuple(plans),
+            tactics=assessment.to_dict() if settings.tactical else {},
+            decision_basis=decision_basis,
         )
 
 
@@ -845,6 +1328,7 @@ _REQUEST_KEYS = frozenset(
         "hp",
         "shield_hp",
         "already_deployed",
+        "delay",
     }
 )
 _SPELL_KEYS = frozenset(
@@ -1041,6 +1525,9 @@ def scenario_from_dict(data: Mapping[str, object]) -> Scenario:
             raise ScenarioError(
                 f"{context}.already_deployed must be true or false"
             )
+        delay = _finite_number(item.get("delay", 0.0), f"{context}.delay")
+        if delay < 0:
+            raise ScenarioError(f"{context}.delay must be >= 0")
         return SpawnRequest(
             side=side,
             card_key=card,
@@ -1051,6 +1538,7 @@ def scenario_from_dict(data: Mapping[str, object]) -> Scenario:
             hp=hp,
             shield_hp=shield,
             already_deployed=deployed,
+            delay=delay,
         )
 
     def request_list(

@@ -135,6 +135,33 @@
             <input type="number" data-key="intelligence.dt" min="0.05" step="0.05"></label>
           <label class="field"><span>Max placements per card</span>
             <input type="number" data-key="intelligence.max_candidates_per_card" min="1" max="40" step="1"></label>
+          <label class="check"><input type="checkbox" data-key="intelligence.tactical"> Tactical recognition and geometry placements</label>
+          <label class="check"><input type="checkbox" data-key="intelligence.planning"> Simulate two-card plans</label>
+          <label class="field"><span>Follow-up delay (seconds)</span>
+            <input type="number" data-key="intelligence.follow_up_delay" min="0" step="0.1"></label>
+          <label class="field"><span>Max two-card plans</span>
+            <input type="number" data-key="intelligence.max_plan_pairs" min="0" step="1"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Tactical thresholds</legend>
+          <label class="field"><span>Tank hitpoints at or above</span>
+            <input type="number" data-key="intelligence.tactics.tank_hitpoints" min="1" step="10"></label>
+          <label class="field"><span>Ranged minimum range (tiles)</span>
+            <input type="number" data-key="intelligence.tactics.ranged_min_range" min="0.1" step="0.1"></label>
+          <label class="field"><span>Push grouping distance (tiles)</span>
+            <input type="number" data-key="intelligence.tactics.push_group_distance" min="0.1" step="0.1"></label>
+          <label class="field"><span>Support recognition radius (tiles)</span>
+            <input type="number" data-key="intelligence.tactics.support_radius" min="0.1" step="0.1"></label>
+          <label class="field"><span>Threat damage horizon (seconds)</span>
+            <input type="number" data-key="intelligence.tactics.threat_horizon" min="0.1" step="0.1"></label>
+          <label class="field"><span>Spell cluster radius (tiles)</span>
+            <input type="number" data-key="intelligence.tactics.spell_cluster_radius" min="0.1" step="0.1"></label>
+          <label class="field"><span>Minimum spell cluster size</span>
+            <input type="number" data-key="intelligence.tactics.min_spell_cluster" min="1" step="1"></label>
+          <label class="field"><span>Max tactical placements per card</span>
+            <input type="number" data-key="intelligence.tactics.max_placements" min="1" step="1"></label>
+          <label class="field"><span>Max spell clusters</span>
+            <input type="number" data-key="intelligence.tactics.max_clusters" min="1" step="1"></label>
         </fieldset>
         <fieldset>
           <legend>Score weights</legend>
