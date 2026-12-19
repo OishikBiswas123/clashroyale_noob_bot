@@ -62,9 +62,9 @@ intelligence:
   # "off": use the original built-in scoring policy only.
   # "shadow": score every decision with calculations but keep playing the
   #   built-in scoring policy; the latest decision is visible in the dashboard.
-  # "active": play the calculated choice, falling back to the built-in policy
-  #   if evaluation fails or proposes an illegal play.
-  mode: "off"
+  # "active" (default): play the calculated choice, falling back to the
+  #   built-in policy if evaluation fails or proposes an illegal play.
+  mode: "active"
 
   # Explicit level defaults used when the screen doesn't show a card/tower
   # level. Detections don't reveal levels, so these are assumptions and are

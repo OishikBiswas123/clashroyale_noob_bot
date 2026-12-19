@@ -99,24 +99,25 @@ def test_simulate_and_decision_validate_inputs(client: TestClient) -> None:
 def test_decision_endpoint_reflects_config_and_running_mode(
     client: TestClient, controller: BotController
 ) -> None:
+    # The default configuration starts in active calculation mode.
     data = client.get("/api/intelligence/decision").json()
     assert data == {
-        "mode": "off",
+        "mode": "active",
         "available": False,
         "decision": None,
         "error": None,
         "updated_at": None,
     }
-    assert client.get("/api/meta").json()["intelligence_mode"] == "off"
+    assert client.get("/api/meta").json()["intelligence_mode"] == "active"
 
     response = client.patch(
-        "/api/config", json={"intelligence": {"mode": "active"}}
+        "/api/config", json={"intelligence": {"mode": "off"}}
     )
     assert response.status_code == 200
-    assert response.json()["intelligence"]["mode"] == "active"
-    assert controller.config.intelligence.mode == "active"
-    assert client.get("/api/meta").json()["intelligence_mode"] == "active"
-    assert client.get("/api/intelligence/decision").json()["mode"] == "active"
+    assert response.json()["intelligence"]["mode"] == "off"
+    assert controller.config.intelligence.mode == "off"
+    assert client.get("/api/meta").json()["intelligence_mode"] == "off"
+    assert client.get("/api/intelligence/decision").json()["mode"] == "off"
 
     # external policy overrides the intelligence layer for actual play.
     client.patch(

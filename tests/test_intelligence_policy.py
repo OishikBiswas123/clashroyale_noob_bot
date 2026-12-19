@@ -281,7 +281,19 @@ def _bot(config: Config) -> Bot:
     )
 
 
+def test_default_config_starts_in_active_intelligence_mode() -> None:
+    config = default_config()
+    assert config.intelligence.mode == "active"
+
+
 def test_bot_wraps_builtin_policy_only_for_shadow_and_active() -> None:
+    config = default_config()
+    assert config.intelligence.mode == "active"
+    bot = _bot(config)
+    assert isinstance(bot.policy, IntelligencePolicy)
+    assert bot.intelligence_mode == "active"
+    assert bot.intelligence_snapshot()["mode"] == "active"
+
     config = default_config()
     config.intelligence.mode = "shadow"
     bot = _bot(config)
@@ -289,12 +301,6 @@ def test_bot_wraps_builtin_policy_only_for_shadow_and_active() -> None:
     assert bot.intelligence_mode == "shadow"
     assert bot.intelligence_snapshot()["mode"] == "shadow"
     assert bot.intelligence_snapshot()["available"] is False
-
-    config = default_config()
-    config.intelligence.mode = "active"
-    bot = _bot(config)
-    assert isinstance(bot.policy, IntelligencePolicy)
-    assert bot.intelligence_mode == "active"
 
     config = default_config()
     config.intelligence.mode = "off"

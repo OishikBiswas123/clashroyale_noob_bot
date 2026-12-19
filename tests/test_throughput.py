@@ -12,7 +12,7 @@ from clashroyale_noob_bot.bot.bot import Bot
 from clashroyale_noob_bot.game.cards import Card, Cards
 from clashroyale_noob_bot.game.state import State
 from tests.conftest import make_state
-from tests.test_bot_lifecycle import ACTIONS, make_bot
+from tests.test_bot_lifecycle import ACTIONS, make_bot, make_config
 
 
 class TapEmulator:
@@ -33,7 +33,10 @@ def taps(bot: Bot) -> list[list[tuple[float, float]]]:
 
 @pytest.fixture
 def bot_and_waits(monkeypatch: pytest.MonkeyPatch) -> tuple[Bot, list[float]]:
-    bot = make_bot(TapEmulator())
+    # These tests exercise the original scoring policy's timing contract.
+    config = make_config()
+    config.intelligence.mode = "off"
+    bot = make_bot(TapEmulator(), config)
     waits: list[float] = []
     monkeypatch.setattr(
         bot, "_log_and_wait", lambda prefix, delay: waits.append(delay)
