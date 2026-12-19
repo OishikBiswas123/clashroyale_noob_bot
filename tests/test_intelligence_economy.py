@@ -2,6 +2,7 @@
 
 import pytest
 
+from clashroyale_noob_bot.game.timer import Timer
 from clashroyale_noob_bot.intelligence.economy import (
     AvailabilityStatus,
     ElixirModel,
@@ -158,3 +159,256 @@ def test_opponent_cycle_availability_is_probabilistic_not_asserted(
     assert belief.card_availability("a").status == AvailabilityStatus.IN_HAND
     assert belief.hand_size_probability("a") == 1.0
     assert belief.card_availability("z").probability_in_hand == 0.0
+
+
+def test_opponent_timing_uncertainty_widens_lower_bound(
+    model: ElixirModel,
+) -> None:
+    belief = OpponentBelief(
+        model, unseen_cost_budget=3.0, timing_uncertainty=2.0
+    )
+    # 10/2.8 = 3.571 regenerated, starting at 6 => 9.571, minus 5 => 4.571
+    low, high = belief.elixir_estimate(10.0)
+    assert low == pytest.approx(max(0.0, 6.0 + 10.0 / 2.8 - 3.0 - 2.0))
+    assert high == pytest.approx(6.0 + 10.0 / 2.8)
+
+
+def test_opponent_waste_estimate_interval(model: ElixirModel) -> None:
+    belief = OpponentBelief(model)
+    belief.record_play(OpponentPlay("knight", elapsed=10.0, cost=3))
+    low, high = belief.waste_estimate(10.0)
+    assert high >= low
+    assert low >= 0.0
+    assert high >= 0.0
+
+
+def test_battle_economy_not_in_battle_initially() -> None:
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    economy = BattleEconomy()
+    assert not economy.in_battle
+    assert economy.timer_known is False
+    assert economy.elixir_lower_bound == 0.0
+    assert economy.cycle_queue is None
+    snapshot = economy.snapshot()
+    assert snapshot["in_battle"] is False
+    assert any("currently tracked" in lim for lim in snapshot["limitations"])
+
+
+def _make_battle_state(
+    elixir: int = 6,
+    cards: list | None = None,
+    screen: object | None = None,
+) -> object:
+    from clashroyale_noob_bot.game.screens import ScreenName
+    from clashroyale_noob_bot.game.state import State
+    from clashroyale_noob_bot.game.timer import Timer
+    from clashroyale_noob_bot.game.towers import Tower, Towers
+
+    towers = Towers(
+        left_enemy_princess=Tower(hp=3000.0),
+        right_enemy_princess=Tower(hp=3000.0),
+        left_ally_princess=Tower(hp=3000.0),
+        right_ally_princess=Tower(hp=3000.0),
+    )
+    return State(
+        allies=[],
+        enemies=[],
+        elixir=elixir,
+        towers=towers,
+        timer=Timer(time_left=180.0, overtime=False),
+        cards=list(cards or []),
+        ready=(0, 1, 2, 3),
+        screen=screen or ScreenName.IN_GAME,
+        buttons=[],
+    )
+
+
+def test_battle_economy_begin_battle_from_state() -> None:
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    state = _make_battle_state(elixir=6)
+    economy = BattleEconomy()
+    economy.observe(state)
+    assert economy.in_battle is True
+    assert economy.timer_known is True
+    assert economy.elixir_lower_bound == 6.0
+    assert economy.observed_elixir == 6
+
+
+def test_battle_economy_confirms_pending_play_and_rotates_cycle() -> None:
+    from clashroyale_noob_bot.game.cards import Cards
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    state = _make_battle_state(
+        elixir=10,
+        cards=[
+            Cards.GIANT,
+            Cards.ARCHERS,
+            Cards.KNIGHT,
+            Cards.MUSKETEER,
+            Cards.FIREBALL,
+        ],
+    )
+    economy = BattleEconomy()
+    economy.observe(state)  # begin battle
+    economy.record_intent(
+        state, type("P", (), {"hand_index": 1})()
+    )  # archers at index 1
+
+    # Next frame: archers leaves hand, elixir drops
+    state2 = _make_battle_state(
+        elixir=7,
+        cards=[
+            Cards.GIANT,
+            Cards.KNIGHT,
+            Cards.MUSKETEER,
+            Cards.FIREBALL,
+            Cards.BABY_DRAGON,
+        ],
+    )
+    economy.observe(state2)
+
+    assert economy.in_battle is True
+    # Elixir should be tracked: 10 - 3 (archers cost) = 7, but regen adds a bit
+    assert economy.elixir_lower_bound == pytest.approx(7.0, abs=0.1)
+    cycle = economy.cycle_queue
+    assert cycle is not None
+    assert (
+        cycle[1] == "musketeer"
+    )  # knight was played, musketeer shifts to hand slot 1
+
+
+def test_battle_economy_pending_intent_expires() -> None:
+    from clashroyale_noob_bot.game.cards import Cards
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    state = _make_battle_state(
+        elixir=10,
+        cards=[
+            Cards.GIANT,
+            Cards.ARCHERS,
+            Cards.KNIGHT,
+            Cards.MUSKETEER,
+            Cards.FIREBALL,
+        ],
+    )
+    economy = BattleEconomy(intent_timeout=0.5)
+    economy.observe(state)
+    economy.record_intent(state, type("P", (), {"hand_index": 1})())
+
+    # Advance time beyond timeout without confirmation
+    state2 = _make_battle_state(
+        elixir=10,
+        cards=[
+            Cards.GIANT,
+            Cards.ARCHERS,
+            Cards.KNIGHT,
+            Cards.MUSKETEER,
+            Cards.FIREBALL,
+        ],
+    )
+    state2.timer = Timer(time_left=179.4, overtime=False)  # 0.6s later
+    economy.observe(state2)
+
+    assert economy._pending is None  # expired
+
+
+def test_battle_economy_battle_reset_on_timer_backwards() -> None:
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    state = _make_battle_state(elixir=6)
+    state.timer = Timer(time_left=170.0, overtime=False)  # elapsed = 10s
+    economy = BattleEconomy()
+    economy.observe(state)
+    assert economy.in_battle is True
+    assert economy.model_elapsed == 10.0
+
+    # New battle starts: timer goes back to 180 (elapsed = 0), which is backwards
+    state2 = _make_battle_state(elixir=6)
+    state2.timer = Timer(time_left=180.0, overtime=False)  # elapsed = 0s
+    economy.observe(state2)
+
+    assert economy.in_battle is True
+    assert economy._battle_id == 2  # new battle started
+
+
+def test_battle_economy_reset_on_non_game_screen() -> None:
+    from clashroyale_noob_bot.game.screens import ScreenName
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    state = _make_battle_state(elixir=6)
+    economy = BattleEconomy()
+    economy.observe(state)
+    assert economy.in_battle is True
+
+    # Leave battle
+    state2 = _make_battle_state(elixir=6, screen=ScreenName.END_OF_GAME)
+    economy.observe(state2)
+
+    assert economy.in_battle is False
+
+
+def test_battle_economy_opponent_timing_uncertainty() -> None:
+    from clashroyale_noob_bot.game.cards import Cards
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    state = _make_battle_state(elixir=6)
+    economy = BattleEconomy()
+    economy.observe(state)
+    assert economy.in_battle is True
+
+    # Opponent plays a card seen at elapsed ~5s (opponent_cards is separate from enemies)
+    state2 = _make_battle_state(
+        elixir=6,
+        cards=[],
+    )
+    state2.opponent_cards = [Cards.KNIGHT]
+    state2.timer = Timer(time_left=175.0, overtime=False)  # 5s elapsed
+    economy.observe(state2)
+
+    snap = economy.snapshot()
+    opp = snap["opponent"]
+    assert "knight" in opp["cards_seen"]
+    assert opp["timing_uncertainty"] > 0
+
+
+def test_battle_economy_spending_plan_from_tracker() -> None:
+    from clashroyale_noob_bot.game.cards import Cards
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy, Spend
+
+    state = _make_battle_state(
+        elixir=6,
+        cards=[
+            Cards.GIANT,
+            Cards.ARCHERS,
+            Cards.KNIGHT,
+            Cards.MUSKETEER,
+            Cards.FIREBALL,
+        ],
+    )
+    economy = BattleEconomy()
+    economy.observe(state)
+
+    plan, notes = economy.plan_spending(
+        spends=[Spend(5.0, 5.0, "giant"), Spend(10.0, 3.0, "archers")],
+        duration=10.0,
+    )
+    assert plan.spent == 8.0
+    assert len(notes) >= 1
+
+
+def test_unknown_timer_reported_as_limitation() -> None:
+    from clashroyale_noob_bot.game.timer import Timer
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+
+    state = _make_battle_state(elixir=6)
+    state.timer = Timer(time_left=float("inf"), overtime=False)
+
+    economy = BattleEconomy()
+    snapshot = economy.observe(state)
+    assert economy.timer_known is False
+    assert any(
+        "not read" in lim.lower() or "unknown" in lim.lower()
+        for lim in snapshot["limitations"]
+    )

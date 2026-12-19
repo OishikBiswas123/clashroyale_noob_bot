@@ -101,6 +101,19 @@ intelligence:
   follow_up_delay: 1.0
   max_plan_pairs: 12
 
+  # Extended multi-play (macro) planning using the battle economy tracker.
+  # Simulates sequences of 3+ cards with elixir regeneration between plays,
+  # reserve rules and resource-efficiency scoring.
+  macro:
+    enabled: true
+    horizon: 20.0
+    max_plan_depth: 4
+    max_plan_pairs: 24
+    reserve_elixir: 3.0
+    emergency_override_threshold: 0.3
+    weight_resource_efficiency: 0.5
+    weight_projected_waste: 0.3
+
   # Explicit thresholds used by tactical recognition and placement search.
   # They are assumptions, reported with every tactical assessment.
   tactics:
@@ -113,3 +126,12 @@ intelligence:
     min_spell_cluster: 2
     max_placements: 4
     max_clusters: 3
+
+    # Tank-behind-king build-up: place a tank (e.g. Giant) behind the king
+    # tower so it walks while elixir regenerates, then place support behind it.
+    tank_behind_king: true
+    tank_behind_king_tiles:
+      - [8, 0]
+      - [9, 0]
+    support_behind_tank_offset: [2, 0]
+    support_behind_tank_max_distance: 3.0

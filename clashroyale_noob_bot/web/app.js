@@ -567,16 +567,117 @@ function renderIntelligenceDecision(snapshot) {
   explanationEl.replaceChildren(...lines.map((line) => el("li", "", String(line))));
 }
 
+function renderIntelligenceEconomy(economy) {
+  const modeEl = $("intel-economy-mode");
+  const summaryEl = $("intel-economy-summary");
+  const playsEl = $("intel-economy-plays");
+  const cycleEl = $("intel-economy-cycle");
+  const opponentEl = $("intel-economy-opponent");
+  const commitmentEl = $("intel-economy-commitment");
+  const assumptionsEl = $("intel-economy-assumptions");
+  const limitationsEl = $("intel-economy-limitations");
+
+  if (!economy) {
+    modeEl.textContent = "No economy data yet.";
+    summaryEl.replaceChildren();
+    playsEl.replaceChildren();
+    cycleEl.replaceChildren();
+    opponentEl.replaceChildren();
+    commitmentEl.replaceChildren();
+    assumptionsEl.replaceChildren();
+    limitationsEl.replaceChildren();
+    return;
+  }
+
+  const inBattle = economy.in_battle === true;
+  modeEl.textContent = inBattle
+    ? `Battle economy (battle ${economy.battle_id ?? 0})`
+    : "Not in battle — economy tracker idle.";
+
+  const own = economy.own ?? {};
+  summaryEl.replaceChildren(
+    el("li", "", `Own elixir: ${own.elixir ?? "—"}`),
+    el("li", "", `Screen elixir: ${own.screen_elixir ?? "—"}`),
+    el("li", "", `Model elixir: ${own.model_elixir ?? "—"}`),
+    el("li", "", `Spent: ${Number(own.spent ?? 0).toFixed(1)}`),
+    el("li", "", `Regenerated: ${Number(own.regenerated ?? 0).toFixed(1)}`),
+    el("li", "", `Wasted: ${Number(own.wasted ?? 0).toFixed(1)}`),
+    el("li", "", `Timer known: ${economy.timer_known === true}`),
+    el("li", "", `Elapsed: ${economy.elapsed ?? "—"}s`)
+  );
+
+  const plays = Array.isArray(own.plays) ? own.plays : [];
+  playsEl.replaceChildren(
+    el("li", "", `Own plays (${plays.length}):`),
+    ...plays.map((p) =>
+      el(
+        "li",
+        "",
+        `${p.source ?? "?"}: ${p.card ?? "?"} at hand ${p.hand_index ?? "?"}, cost ${p.cost}, elapsed ${p.elapsed ?? "—"}`
+      )
+    )
+  );
+
+  const cycle = own.cycle ?? {};
+  const unknown = Array.isArray(cycle.unknown_slots) ? cycle.unknown_slots : [];
+  cycleEl.replaceChildren(
+    el("li", "", `Cycle queue known: ${cycle.known === true}`),
+    el("li", "", `Hand: ${Array.isArray(cycle.hand) ? cycle.hand.join(", ") : "—"}`),
+    el("li", "", `Next: ${cycle.next ?? "—"}`),
+    el("li", "", `Rest: ${Array.isArray(cycle.rest) ? cycle.rest.join(", ") : "—"}`),
+    el("li", "", `Unknown slots: ${unknown.length}`)
+  );
+
+  const opponent = economy.opponent ?? {};
+  opponentEl.replaceChildren(
+    el("li", "", `Opponent deck known: ${opponent.deck_known_count ?? 0} of ${opponent.deck_complete === true ? "complete" : "incomplete"}`),
+    el("li", "", `Cards seen: ${Array.isArray(opponent.cards_seen) ? opponent.cards_seen.join(", ") : "—"}`),
+    el("li", "", `Elixir: [${opponent.elixir_low ?? "—"}, ${opponent.elixir_high ?? "—"}]`),
+    el("li", "", `Waste: [${opponent.waste_low ?? "—"}, ${opponent.waste_high ?? "—"}]`),
+    el("li", "", `Unseen budget: ${Number(opponent.unseen_cost_budget ?? 0).toFixed(1)}`),
+    el("li", "", `Timing uncertainty: ${Number(opponent.timing_uncertainty ?? 0).toFixed(1)}s`),
+    el("li", "", `Plays observed: ${Array.isArray(opponent.plays) ? opponent.plays.length : 0}`)
+  );
+
+  const commitment = economy.commitment;
+  if (commitment) {
+    commitmentEl.replaceChildren(
+      el("li", "", `Commitment: ${commitment.label ?? "—"}`),
+      el("li", "", `First: ${commitment.first_card ?? "?"} cost ${commitment.first_cost ?? "—"}`),
+      el("li", "", `Follow-up: ${commitment.follow_up_card ?? "—"} cost ${commitment.follow_up_cost ?? "—"}`),
+      el("li", "", `Tile: ${JSON.stringify(commitment.follow_up_tile ?? null)}`),
+      el("li", "", `Due: ${commitment.due_elapsed ?? "—"}s, reserve ${commitment.reserve ?? "—"}`),
+      el("li", "", `Emergency override: ${commitment.emergency_override === true}`)
+    );
+  } else {
+    commitmentEl.replaceChildren(el("li", "", "No active commitment."));
+  }
+
+  assumptionsEl.replaceChildren(
+    ...(Array.isArray(economy.assumptions) ? economy.assumptions : []).map(
+      (a) => el("li", "", `Assumption: ${a}`)
+    )
+  );
+  limitationsEl.replaceChildren(
+    ...(Array.isArray(economy.limitations) ? economy.limitations : []).map(
+      (l) => el("li", "", `Limitation: ${l}`)
+    )
+  );
+}
+
 async function refreshIntelligence() {
   try {
-    const [catalog, decision] = await Promise.all([
+    const [catalog, decision, economy] = await Promise.all([
       api("GET", "/intelligence/catalog"),
       api("GET", "/intelligence/decision"),
+      api("GET", "/intelligence/economy"),
     ]);
     renderIntelligenceCatalog(catalog);
     renderIntelligenceDecision(decision);
+    renderIntelligenceEconomy(economy);
   } catch (e) {
     $("intel-decision-error").textContent = e.message;
+    $("intel-economy-mode").textContent = `Economy unavailable: ${e.message}`;
   }
 }
 

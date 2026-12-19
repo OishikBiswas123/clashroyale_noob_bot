@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from clashroyale_noob_bot.bot import plays
+from clashroyale_noob_bot.game import game_data
 from clashroyale_noob_bot.game.towers import UNKNOWN_HP, UNKNOWN_LEVEL
 from clashroyale_noob_bot.intelligence.arena import (
     HEIGHT,
@@ -52,6 +53,7 @@ from clashroyale_noob_bot.intelligence.tactics import (
 if TYPE_CHECKING:
     from clashroyale_noob_bot.game.cards import Card
     from clashroyale_noob_bot.game.state import State
+    from clashroyale_noob_bot.intelligence.economy import BattleEconomy
 
 MAX_TILE_X = int(WIDTH) - 1
 MAX_TILE_Y = int(HEIGHT) - 1
@@ -130,6 +132,89 @@ def _number(
 
 
 @dataclass(frozen=True)
+class MacroSettings:
+    """Settings for extended multi-play (macro) planning."""
+
+    enabled: bool = True
+    horizon: float = 20.0
+    max_plan_depth: int = 4
+    max_plan_pairs: int = 24
+    reserve_elixir: float = 3.0
+    emergency_override_threshold: float = 0.3
+    weight_resource_efficiency: float = 0.5
+    weight_projected_waste: float = 0.3
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ValueError("macro.enabled must be true or false")
+        if not math.isfinite(self.horizon) or self.horizon <= 0:
+            raise ValueError("macro.horizon must be positive")
+        if self.max_plan_depth < 2 or self.max_plan_depth > 8:
+            raise ValueError("macro.max_plan_depth must be between 2 and 8")
+        if self.max_plan_pairs < 0:
+            raise ValueError("macro.max_plan_pairs must be >= 0")
+        if not math.isfinite(self.reserve_elixir) or self.reserve_elixir < 0:
+            raise ValueError("macro.reserve_elixir must be >= 0")
+        if not math.isfinite(self.emergency_override_threshold) or not (
+            0 <= self.emergency_override_threshold <= 1
+        ):
+            raise ValueError(
+                "macro.emergency_override_threshold must be between 0 and 1"
+            )
+        if not math.isfinite(self.weight_resource_efficiency) or (
+            self.weight_resource_efficiency < 0
+        ):
+            raise ValueError("macro.weight_resource_efficiency must be >= 0")
+        if not math.isfinite(self.weight_projected_waste) or (
+            self.weight_projected_waste < 0
+        ):
+            raise ValueError("macro.weight_projected_waste must be >= 0")
+
+    @classmethod
+    def from_dict(cls, values: Mapping[str, object]) -> MacroSettings:
+        def number(name: str, default: float) -> float:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Macro setting {name} must be a number")
+            return float(raw)
+
+        def integer(name: str, default: int) -> int:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Macro setting {name} must be a number")
+            if int(raw) != raw:
+                raise ValueError(f"Macro setting {name} must be an integer")
+            return int(raw)
+
+        return cls(
+            enabled=values.get("enabled", True),
+            horizon=number("horizon", 20.0),
+            max_plan_depth=integer("max_plan_depth", 4),
+            max_plan_pairs=integer("max_plan_pairs", 24),
+            reserve_elixir=number("reserve_elixir", 3.0),
+            emergency_override_threshold=number(
+                "emergency_override_threshold", 0.3
+            ),
+            weight_resource_efficiency=number(
+                "weight_resource_efficiency", 0.5
+            ),
+            weight_projected_waste=number("weight_projected_waste", 0.3),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "horizon": self.horizon,
+            "max_plan_depth": self.max_plan_depth,
+            "max_plan_pairs": self.max_plan_pairs,
+            "reserve_elixir": self.reserve_elixir,
+            "emergency_override_threshold": self.emergency_override_threshold,
+            "weight_resource_efficiency": self.weight_resource_efficiency,
+            "weight_projected_waste": self.weight_projected_waste,
+        }
+
+
+@dataclass(frozen=True)
 class StrategySettings:
     own_level: int = 11
     opponent_level: int = 11
@@ -143,6 +228,7 @@ class StrategySettings:
     planning: bool = True
     follow_up_delay: float = 1.0
     max_plan_pairs: int = 12
+    macro: MacroSettings = field(default_factory=MacroSettings)
 
     def __post_init__(self) -> None:
         for name in ("own_level", "opponent_level", "tower_level"):
@@ -200,6 +286,9 @@ class StrategySettings:
         raw_tactics = values.get("tactics", {})
         if not isinstance(raw_tactics, Mapping):
             raise ValueError("Strategy setting tactics must be a mapping")
+        raw_macro = values.get("macro", {})
+        if not isinstance(raw_macro, Mapping):
+            raise ValueError("Strategy setting macro must be a mapping")
         tactical_raw = values.get("tactical", True)
         planning_raw = values.get("planning", True)
         if not isinstance(tactical_raw, bool) or not isinstance(
@@ -232,6 +321,7 @@ class StrategySettings:
             max_plan_pairs=int(
                 _number(values, "max_plan_pairs", 12, integer=True)
             ),
+            macro=MacroSettings.from_dict(raw_macro),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -248,6 +338,7 @@ class StrategySettings:
             "planning": self.planning,
             "follow_up_delay": self.follow_up_delay,
             "max_plan_pairs": self.max_plan_pairs,
+            "macro": self.macro.to_dict(),
         }
 
 
@@ -489,6 +580,8 @@ class DecisionRecord:
     chosen_plan: TacticalPlan | None = None
     plans: tuple[TacticalPlan, ...] = ()
     tactics: dict[str, object] = field(default_factory=dict)
+    chosen_macro_plan: MacroPlan | None = None
+    macro_plans: tuple[MacroPlan, ...] = ()
 
     @property
     def chosen_card(self) -> str | None:
@@ -527,6 +620,12 @@ class DecisionRecord:
                 else self.chosen_plan.to_dict()
             ),
             "plans": [plan.to_dict() for plan in self.plans],
+            "chosen_macro_plan": (
+                None
+                if self.chosen_macro_plan is None
+                else self.chosen_macro_plan.to_dict()
+            ),
+            "macro_plans": [plan.to_dict() for plan in self.macro_plans],
             "tactics": self.tactics,
             "no_op": self.no_op.to_dict(),
             "candidates": [item.to_dict() for item in self.candidates],
@@ -976,6 +1075,379 @@ def _evaluate_plans(
     return sorted(plans, key=lambda plan: (-plan.score, plan.label))
 
 
+@dataclass(frozen=True)
+class MacroPlan:
+    """A simulated multi-card sequence with elixir regeneration between plays."""
+
+    label: str
+    kind: str
+    steps: tuple[dict[str, object], ...]
+    total_cost: float
+    score: float
+    outcome: dict[str, float]
+    delta: dict[str, float]
+    simulation: SimulationSummary
+    terms: dict[str, float] = field(default_factory=dict)
+    assumptions: tuple[str, ...] = ()
+    limitations: tuple[str, ...] = ()
+    explanation: tuple[str, ...] = ()
+    reserve_elixir: float = 0.0
+    emergency_override: bool = False
+
+    def first_play(self) -> plays.Play | None:
+        if not self.steps:
+            return None
+        step = self.steps[0]
+        return plays.Play(step["hand_index"], step["tile_x"], step["tile_y"])
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "label": self.label,
+            "kind": self.kind,
+            "steps": [
+                {
+                    "hand_index": step["hand_index"],
+                    "card_key": step["card_key"],
+                    "tile_x": step["tile_x"],
+                    "tile_y": step["tile_y"],
+                    "cost": step["cost"],
+                    "delay": step["delay"],
+                    "placement_reason": step["placement_reason"],
+                }
+                for step in self.steps
+            ],
+            "total_cost": self.total_cost,
+            "score": round(self.score, 4),
+            "terms": {
+                key: round(value, 4) for key, value in self.terms.items()
+            },
+            "outcome": {
+                key: round(value, 4) for key, value in self.outcome.items()
+            },
+            "delta_vs_do_nothing": {
+                key: round(value, 4) for key, value in self.delta.items()
+            },
+            "simulation": self.simulation.to_dict(),
+            "assumptions": list(self.assumptions),
+            "limitations": list(self.limitations),
+            "explanation": list(self.explanation),
+            "reserve_elixir": self.reserve_elixir,
+            "emergency_override": self.emergency_override,
+        }
+
+
+def _evaluate_macro_plans(
+    *,
+    state: State,
+    base_scenario: Scenario,
+    baseline_outcome: dict[str, float],
+    evaluated: Sequence[_EvaluatedCandidate],
+    catalog: Catalog,
+    settings: StrategySettings,
+    weights: StrategyWeights,
+    economy: BattleEconomy | None,
+) -> list[MacroPlan]:
+    """Simulate extended multi-play sequences with elixir regeneration.
+
+    Uses the battle economy tracker to project elixir availability at each
+    scheduled play time, applies reserve rules with emergency override,
+    and scores with resource-efficiency and projected-waste terms.
+    """
+    macro_settings = settings.macro
+    if (
+        not macro_settings.enabled
+        or macro_settings.max_plan_pairs < 1
+        or len(evaluated) < 2
+    ):
+        return []
+
+    # Get current elixir from economy tracker or fall back to screen reading.
+    if economy is not None and economy.in_battle:
+        current_elixir = economy.elixir_lower_bound
+        elapsed = economy.model_elapsed
+        timer_known = economy.timer_known
+    else:
+        current_elixir = float(state.elixir)
+        elapsed = game_data.seconds_since_start(state.timer)
+        timer_known = elapsed is not None
+
+    if elapsed is None:
+        elapsed = 0.0
+        timer_known = False
+
+    # Build list of affordable first plays (like two-card planning).
+    def order(item: _EvaluatedCandidate) -> tuple[object, ...]:
+        return (
+            -item.record.score,
+            item.record.label,
+            item.record.hand_index
+            if item.record.hand_index is not None
+            else -1,
+        )
+
+    ordered = sorted(evaluated, key=order)
+    best_per_hand: dict[int, _EvaluatedCandidate] = {}
+    for item in ordered:
+        hand_index = item.record.hand_index
+        if hand_index is not None and hand_index not in best_per_hand:
+            best_per_hand[hand_index] = item
+
+    firsts = list(best_per_hand.values())
+    firsts.sort(key=order)
+
+    # For each first play, try to build a sequence of follow-up plays.
+    plans: list[MacroPlan] = []
+    assumptions = [
+        "Macro planning uses economy tracker for elixir projections."
+    ]
+    limitations = []
+
+    if not timer_known:
+        limitations.append(
+            "Battle timer not readable; macro elixir regeneration uses "
+            "starting phase rates from the current elapsed estimate."
+        )
+    if economy is None or not economy.in_battle:
+        limitations.append(
+            "No economy tracker available; macro planning uses screen elixir "
+            "only and cannot project regeneration."
+        )
+
+    # Determine emergency override: if opponent tower is low HP.
+    left_enemy_hp = state.towers.left_enemy_princess.hp
+    right_enemy_hp = state.towers.right_enemy_princess.hp
+    emergency = False
+    tower_max_hp = (
+        game_data.tower_hitpoints("princess", settings.tower_level) or 1.0
+    )
+    if left_enemy_hp != UNKNOWN_HP and left_enemy_hp > 0:
+        emergency = emergency or (
+            left_enemy_hp / max(1.0, tower_max_hp)
+            < macro_settings.emergency_override_threshold
+        )
+    if right_enemy_hp != UNKNOWN_HP and right_enemy_hp > 0:
+        emergency = emergency or (
+            right_enemy_hp / max(1.0, tower_max_hp)
+            < macro_settings.emergency_override_threshold
+        )
+    if emergency:
+        assumptions.append(
+            "Emergency override active: opponent tower below "
+            f"{macro_settings.emergency_override_threshold:.0%} HP; "
+            "reserve elixir rule is suspended."
+        )
+
+    # For each first play, try to extend with follow-ups.
+    for first in firsts:
+        first_cost = first.cost
+        first_elixir = current_elixir
+        if first_elixir + 1e-9 < first_cost:
+            continue
+
+        # First play at delay 0.
+        scenario = _add_card_to_scenario(
+            base_scenario,
+            first.card,
+            first.info,
+            first.placement.point,
+            settings.own_level,
+            delay=0.0,
+        )
+
+        # Track the sequence.
+        steps = [
+            {
+                "hand_index": first.record.hand_index,
+                "card_key": first.card.name,
+                "tile_x": first.placement.tile_x,
+                "tile_y": first.placement.tile_y,
+                "cost": first_cost,
+                "delay": 0.0,
+                "placement_reason": first.placement.reason,
+            }
+        ]
+        total_cost = first_cost
+        current_elixir_after_first = first_elixir - first_cost
+        current_elapsed = elapsed
+
+        # Try to add follow-up plays up to max_plan_depth.
+        for _depth in range(1, macro_settings.max_plan_depth):
+            # Wait for follow_up_delay to let elixir regenerate.
+            follow_up_delay = settings.follow_up_delay
+            next_elapsed = current_elapsed + follow_up_delay
+
+            # Project elixir at next play time.
+            if economy is not None and economy.in_battle:
+                # Use economy model to project elixir with regeneration.
+                model = economy.model
+                projected_elixir, _ = model.advance(
+                    current_elixir_after_first, current_elapsed, next_elapsed
+                )
+            else:
+                # Fall back to game_data phase rates.
+                projected_elixir = current_elixir_after_first
+                # Simple phase-based regeneration (approximate).
+                for phase_start, phase_end, rate in (
+                    (0.0, 120.0, 2.8),
+                    (120.0, 240.0, 1.4),
+                    (240.0, 300.0, 0.9333333333333333),
+                ):
+                    if next_elapsed <= phase_start:
+                        continue
+                    gain_start = max(current_elapsed, phase_start)
+                    gain_end = min(next_elapsed, phase_end)
+                    if gain_end > gain_start:
+                        projected_elixir += (gain_end - gain_start) / rate
+                projected_elixir = min(projected_elixir, 10.0)
+
+            # Apply reserve rule (unless emergency override).
+            available_elixir = projected_elixir
+            if not emergency:
+                available_elixir = max(
+                    0.0, projected_elixir - macro_settings.reserve_elixir
+                )
+
+            # Find best affordable follow-up from remaining hand.
+            best_follow_up: _EvaluatedCandidate | None = None
+            for candidate in ordered:
+                if candidate.record.hand_index == first.record.hand_index:
+                    continue
+                if candidate.cost <= available_elixir + 1e-9:
+                    best_follow_up = candidate
+                    break
+
+            if best_follow_up is None:
+                break
+
+            # Add follow-up to sequence.
+            scenario = _add_card_to_scenario(
+                scenario,
+                best_follow_up.card,
+                best_follow_up.info,
+                best_follow_up.placement.point,
+                settings.own_level,
+                delay=next_elapsed - elapsed,
+            )
+
+            steps.append(
+                {
+                    "hand_index": best_follow_up.record.hand_index,
+                    "card_key": best_follow_up.card.name,
+                    "tile_x": best_follow_up.placement.tile_x,
+                    "tile_y": best_follow_up.placement.tile_y,
+                    "cost": best_follow_up.cost,
+                    "delay": next_elapsed - elapsed,
+                    "placement_reason": best_follow_up.placement.reason,
+                }
+            )
+            total_cost += best_follow_up.cost
+            current_elixir_after_first = available_elixir - best_follow_up.cost
+            current_elapsed = next_elapsed
+
+            if len(steps) >= macro_settings.max_plan_depth:
+                break
+
+        if len(steps) < 2:
+            continue
+
+        # Simulate the full sequence.
+        result = run_simulation(scenario, catalog=catalog)
+        outcome = outcome_vector(result, elixir_spent=total_cost)
+        delta = {
+            key: outcome.get(key, 0.0) - baseline_outcome.get(key, 0.0)
+            for key in outcome
+        }
+
+        # Score with macro weights.
+        terms = score_terms(delta, cost=total_cost, weights=weights)
+
+        # Add resource efficiency: damage per elixir spent.
+        total_damage = delta.get("enemy_tower_damage", 0.0) + delta.get(
+            "enemy_unit_damage", 0.0
+        )
+        resource_efficiency = total_damage / max(1.0, total_cost)
+        terms["resource_efficiency"] = (
+            resource_efficiency * macro_settings.weight_resource_efficiency
+        )
+
+        # Add projected waste penalty: elixir that will cap out.
+        final_elixir = current_elixir_after_first
+        if economy is not None and economy.in_battle:
+            model = economy.model
+            # Project waste over the macro horizon.
+            _, projected_waste = model.advance(
+                final_elixir, current_elapsed, elapsed + macro_settings.horizon
+            )
+        else:
+            projected_waste = 0.0
+        terms["projected_waste"] = (
+            -projected_waste * macro_settings.weight_projected_waste
+        )
+
+        score = sum(terms.values())
+
+        # Determine plan kind based on first placement reason.
+        reason = first.placement.reason
+        if reason.startswith("tactical_tank_behind_king"):
+            kind = "tank_build_up"
+        elif reason.startswith("tactical_pull_building"):
+            kind = "pull_then_follow_up"
+        elif reason.startswith("tactical_intercept"):
+            kind = "intercept_then_follow_up"
+        elif reason.startswith("tactical_spell_cluster"):
+            kind = "spell_then_follow_up"
+        else:
+            kind = "macro_plan"
+
+        label_parts = [
+            f"{step['card_key']} at ({step['tile_x']}, {step['tile_y']})"
+            for step in steps
+        ]
+        label = " + ".join(label_parts)
+
+        explanation = [
+            (
+                f"Macro plan with {len(steps)} plays over "
+                f"{steps[-1]['delay']:.1f}s (macro horizon {macro_settings.horizon:.1f}s)."
+            ),
+        ]
+        if emergency:
+            explanation.append(
+                "Emergency override: reserve elixir rule suspended."
+            )
+        if macro_settings.weight_resource_efficiency > 0:
+            explanation.append(
+                f"Resource efficiency: {resource_efficiency:.1f} damage/elixir."
+            )
+        if macro_settings.weight_projected_waste > 0 and projected_waste > 0:
+            explanation.append(
+                f"Projected capacity waste: {projected_waste:.1f} elixir."
+            )
+
+        plans.append(
+            MacroPlan(
+                label=label,
+                kind=kind,
+                steps=tuple(steps),
+                total_cost=total_cost,
+                score=score,
+                outcome=outcome,
+                delta=delta,
+                simulation=SimulationSummary.of(result),
+                terms=terms,
+                assumptions=tuple(assumptions),
+                limitations=tuple(limitations),
+                explanation=tuple(explanation),
+                reserve_elixir=macro_settings.reserve_elixir
+                if not emergency
+                else 0.0,
+                emergency_override=emergency,
+            )
+        )
+
+    return sorted(plans, key=lambda plan: (-plan.score, plan.label))
+
+
 class StrategyEngine:
     """Evaluates live battle states with the catalog and simulator."""
 
@@ -988,7 +1460,9 @@ class StrategyEngine:
         self.settings = settings or StrategySettings()
         self.catalog = catalog or default_catalog()
 
-    def evaluate(self, state: State) -> DecisionRecord:
+    def evaluate(
+        self, state: State, economy: BattleEconomy | None = None
+    ) -> DecisionRecord:
         settings = self.settings
         catalog = self.catalog
         weights = settings.weights
@@ -1206,12 +1680,35 @@ class StrategyEngine:
             weights=weights,
         )
         best_plan = plans[0] if plans and plans[0].score > 1e-9 else None
+
+        # Macro planning (extended multi-play sequences with elixir regeneration).
+        macro_plans = _evaluate_macro_plans(
+            state=state,
+            base_scenario=base_scenario,
+            baseline_outcome=baseline_outcome,
+            evaluated=evaluated,
+            catalog=catalog,
+            settings=settings,
+            weights=weights,
+            economy=economy,
+        )
+        best_macro_plan = (
+            macro_plans[0]
+            if macro_plans and macro_plans[0].score > 1e-9
+            else None
+        )
+        for reason in best_macro_plan.limitations if best_macro_plan else ():
+            if reason not in limitations_list:
+                limitations_list.append(reason)
+
         chosen: CandidateRecord | None = None
         chosen_plan: TacticalPlan | None = None
+        chosen_macro_plan: MacroPlan | None = None
         # A plan is only allowed to drive the choice when no single card
         # already pays for itself. This keeps a clear single play intact
         # and uses planning for genuine combinations (for example a pull
         # whose value only appears once the damage dealer follows up).
+        # Macro plans are considered after two-card plans.
         if best_single is not None:
             chosen = best_single
         elif best_plan is not None:
@@ -1228,6 +1725,25 @@ class StrategyEngine:
             if chosen is not None:
                 chosen_plan = best_plan
                 for reason in best_plan.limitations:
+                    if reason not in limitations_list:
+                        limitations_list.append(reason)
+        elif best_macro_plan is not None:
+            chosen = next(
+                (
+                    item.record
+                    for item in evaluated
+                    if item.record.hand_index
+                    == best_macro_plan.steps[0]["hand_index"]
+                    and item.record.tile_x
+                    == best_macro_plan.steps[0]["tile_x"]
+                    and item.record.tile_y
+                    == best_macro_plan.steps[0]["tile_y"]
+                ),
+                None,
+            )
+            if chosen is not None:
+                chosen_macro_plan = best_macro_plan
+                for reason in best_macro_plan.limitations:
                     if reason not in limitations_list:
                         limitations_list.append(reason)
 
@@ -1248,6 +1764,22 @@ class StrategyEngine:
                     f"Next best plan: {other_plans[0].label} with "
                     f"{other_plans[0].score:+.2f}."
                 )
+        elif chosen_macro_plan is not None:
+            assert chosen is not None
+            explanation.append(
+                f"Chose the first play of macro plan {chosen_macro_plan.label} "
+                f"(plan score {chosen_macro_plan.score:+.2f}; this card alone "
+                f"scores {chosen.score:+.2f})."
+            )
+            explanation.extend(chosen_macro_plan.explanation)
+            other_macro = [
+                p for p in macro_plans if p is not chosen_macro_plan
+            ]
+            if other_macro:
+                explanation.append(
+                    f"Next best macro plan: {other_macro[0].label} with "
+                    f"{other_macro[0].score:+.2f}."
+                )
         elif chosen is not None:
             explanation.extend(chosen.explanation)
             if len(ranked) > 1:
@@ -1263,6 +1795,11 @@ class StrategyEngine:
             if plans:
                 explanation.append(
                     f"The best two-card plan scored {plans[0].score:+.2f}; "
+                    "no plan beat doing nothing."
+                )
+            if macro_plans:
+                explanation.append(
+                    f"The best macro plan scored {macro_plans[0].score:+.2f}; "
                     "no plan beat doing nothing."
                 )
         if settings.tactical and (
@@ -1288,9 +1825,13 @@ class StrategyEngine:
                 + (" ..." if len(limitations_list) > 5 else "")
             )
         decision_basis = (
-            "plan"
-            if chosen_plan is not None
-            else ("candidate" if chosen is not None else "none")
+            "macro_plan"
+            if chosen_macro_plan is not None
+            else (
+                "plan"
+                if chosen_plan is not None
+                else ("candidate" if chosen is not None else "none")
+            )
         )
         return DecisionRecord(
             chosen=chosen,
@@ -1308,6 +1849,8 @@ class StrategyEngine:
             plans=tuple(plans),
             tactics=assessment.to_dict() if settings.tactical else {},
             decision_basis=decision_basis,
+            chosen_macro_plan=chosen_macro_plan,
+            macro_plans=tuple(macro_plans),
         )
 
 

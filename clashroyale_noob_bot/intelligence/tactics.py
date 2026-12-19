@@ -60,6 +60,10 @@ DEFAULT_SPELL_CLUSTER_RADIUS = 2.5
 DEFAULT_MIN_SPELL_CLUSTER = 2
 DEFAULT_MAX_PLACEMENTS = 4
 DEFAULT_MAX_CLUSTERS = 3
+DEFAULT_TANK_BEHIND_KING = True
+DEFAULT_TANK_BEHIND_KING_TILES = ((8, 0), (9, 0))
+DEFAULT_SUPPORT_BEHIND_TANK_OFFSET = (2, 0)
+DEFAULT_SUPPORT_BEHIND_TANK_MAX_DISTANCE = 3.0
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,16 @@ class TacticalSettings:
     min_spell_cluster: int = DEFAULT_MIN_SPELL_CLUSTER
     max_placements: int = DEFAULT_MAX_PLACEMENTS
     max_clusters: int = DEFAULT_MAX_CLUSTERS
+    tank_behind_king: bool = DEFAULT_TANK_BEHIND_KING
+    tank_behind_king_tiles: tuple[tuple[int, int], ...] = (
+        DEFAULT_TANK_BEHIND_KING_TILES
+    )
+    support_behind_tank_offset: tuple[int, int] = (
+        DEFAULT_SUPPORT_BEHIND_TANK_OFFSET
+    )
+    support_behind_tank_max_distance: float = (
+        DEFAULT_SUPPORT_BEHIND_TANK_MAX_DISTANCE
+    )
 
     def __post_init__(self) -> None:
         for name in (
@@ -84,6 +98,7 @@ class TacticalSettings:
             "support_radius",
             "threat_horizon",
             "spell_cluster_radius",
+            "support_behind_tank_max_distance",
         ):
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:
@@ -96,6 +111,20 @@ class TacticalSettings:
             raise ValueError("max_placements must be >= 1")
         if self.max_clusters < 1:
             raise ValueError("max_clusters must be >= 1")
+        if not isinstance(self.tank_behind_king, bool):
+            raise ValueError("tank_behind_king must be true or false")
+        if not isinstance(self.tank_behind_king_tiles, (list, tuple)):
+            raise ValueError(
+                "tank_behind_king_tiles must be a list of [x, y] pairs"
+            )
+        for tile in self.tank_behind_king_tiles:
+            if not isinstance(tile, (list, tuple)) or len(tile) != 2:
+                raise ValueError("Each tank_behind_king_tile must be [x, y]")
+        if (
+            not isinstance(self.support_behind_tank_offset, (list, tuple))
+            or len(self.support_behind_tank_offset) != 2
+        ):
+            raise ValueError("support_behind_tank_offset must be [x, y]")
 
     @classmethod
     def from_dict(cls, values: Mapping[str, object]) -> TacticalSettings:
@@ -112,6 +141,29 @@ class TacticalSettings:
             if int(raw) != raw:
                 raise ValueError(f"Tactical setting {name} must be an integer")
             return int(raw)
+
+        def tile_list(
+            name: str, default: tuple[tuple[int, int], ...]
+        ) -> tuple[tuple[int, int], ...]:
+            raw = values.get(name, default)
+            if raw is None:
+                return default
+            if not isinstance(raw, (list, tuple)):
+                raise ValueError(f"Tactical setting {name} must be a list")
+            result = []
+            for item in raw:
+                if not isinstance(item, (list, tuple)) or len(item) != 2:
+                    raise ValueError(f"Each item in {name} must be [x, y]")
+                result.append((int(item[0]), int(item[1])))
+            return tuple(result)
+
+        def offset_pair(
+            name: str, default: tuple[int, int]
+        ) -> tuple[int, int]:
+            raw = values.get(name, default)
+            if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+                raise ValueError(f"Tactical setting {name} must be [x, y]")
+            return (int(raw[0]), int(raw[1]))
 
         return cls(
             tank_hitpoints=number("tank_hitpoints", DEFAULT_TANK_HITPOINTS),
@@ -131,6 +183,20 @@ class TacticalSettings:
             ),
             max_placements=integer("max_placements", DEFAULT_MAX_PLACEMENTS),
             max_clusters=integer("max_clusters", DEFAULT_MAX_CLUSTERS),
+            tank_behind_king=values.get(
+                "tank_behind_king", DEFAULT_TANK_BEHIND_KING
+            ),
+            tank_behind_king_tiles=tile_list(
+                "tank_behind_king_tiles", DEFAULT_TANK_BEHIND_KING_TILES
+            ),
+            support_behind_tank_offset=offset_pair(
+                "support_behind_tank_offset",
+                DEFAULT_SUPPORT_BEHIND_TANK_OFFSET,
+            ),
+            support_behind_tank_max_distance=number(
+                "support_behind_tank_max_distance",
+                DEFAULT_SUPPORT_BEHIND_TANK_MAX_DISTANCE,
+            ),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -144,6 +210,14 @@ class TacticalSettings:
             "min_spell_cluster": self.min_spell_cluster,
             "max_placements": self.max_placements,
             "max_clusters": self.max_clusters,
+            "tank_behind_king": self.tank_behind_king,
+            "tank_behind_king_tiles": [
+                [x, y] for x, y in self.tank_behind_king_tiles
+            ],
+            "support_behind_tank_offset": list(
+                self.support_behind_tank_offset
+            ),
+            "support_behind_tank_max_distance": self.support_behind_tank_max_distance,
         }
 
 
@@ -965,6 +1039,83 @@ def _intercept_candidates(
     ]
 
 
+def _tank_behind_king_candidates(
+    card_info: CardInfo,
+    catalog: Catalog,
+    level: int,
+    legal: set[tuple[int, int]],
+    settings: TacticalSettings,
+) -> list[PlacementCandidate]:
+    """Generate tank-behind-king and support-behind-tank placements.
+
+    Places a tank (high-HP troop) behind the king tower so it walks while
+    elixir regenerates, then places support behind the tank.
+    """
+    if not settings.tank_behind_king:
+        return []
+    if card_info.card_type != "troop":
+        return []
+    unit_key = card_info.primary_unit
+    if unit_key is None:
+        return []
+    try:
+        stats = catalog.unit_stats(card_info.key, unit_key, level)
+    except CatalogError:
+        return []
+    if (stats.hitpoints or 0) < settings.tank_hitpoints:
+        return []
+    if stats.attacks_air and not stats.attacks_ground:
+        # Air-only troops don't walk from behind the king.
+        return []
+
+    result: list[PlacementCandidate] = []
+    # Tank placements behind king tower.
+    for tile_x, tile_y in settings.tank_behind_king_tiles:
+        if (tile_x, tile_y) in legal:
+            result.append(
+                PlacementCandidate(
+                    tile_x,
+                    tile_y,
+                    tile_centre(tile_x, tile_y),
+                    f"tactical_tank_behind_king: {card_info.key} walks while elixir regenerates",
+                )
+            )
+    if len(result) >= settings.max_placements:
+        return result
+
+    # Support-behind-tank placements: for each tank placement, add nearby
+    # tiles where support units can be placed behind the tank.
+    max_dist = settings.support_behind_tank_max_distance
+    support_tiles: set[tuple[int, int]] = set()
+    for placement in result:
+        base_x, base_y = placement.tile_x, placement.tile_y
+        for dx in range(-int(max_dist), int(max_dist) + 1):
+            for dy in range(-int(max_dist), int(max_dist) + 1):
+                if dx * dx + dy * dy > max_dist * max_dist:
+                    continue
+                x, y = base_x + dx, base_y + dy
+                if (x, y) in legal and (x, y) not in support_tiles:
+                    support_tiles.add((x, y))
+    # Sort support tiles by distance to tank (closer first).
+    for tile_x, tile_y in sorted(
+        support_tiles,
+        key=lambda t: (
+            (t[0] - result[0].tile_x) ** 2 + (t[1] - result[0].tile_y) ** 2
+        ),
+    ):
+        result.append(
+            PlacementCandidate(
+                tile_x,
+                tile_y,
+                tile_centre(tile_x, tile_y),
+                f"tactical_support_behind_tank: support for tank at ({result[0].tile_x}, {result[0].tile_y})",
+            )
+        )
+        if len(result) >= settings.max_placements:
+            break
+    return result
+
+
 def tactical_placements_for_card(
     assessment: TacticalAssessment,
     *,
@@ -1017,19 +1168,38 @@ def tactical_placements_for_card(
     if card_info.card_type == "building":
         return _pull_candidates(assessment, legal=legal, settings=tactical)
 
+    # For troops, also consider tank-behind-king and support-behind-tank
+    # build-up placements, merged with intercept candidates.
+    tank_candidates = _tank_behind_king_candidates(
+        card_info, catalog, level, legal, tactical
+    )
+
     unit_key = card_info.primary_unit
     if unit_key is None:
-        return []
+        return tank_candidates
     try:
         stats = catalog.unit_stats(card_info.key, unit_key, level)
     except CatalogError:
-        return []
-    return _intercept_candidates(
+        return tank_candidates
+    intercept_candidates = _intercept_candidates(
         assessment,
         own_stats=stats,
         legal=legal,
         settings=tactical,
     )
+    # Merge: tank candidates first (they are the setup play), then intercepts.
+    combined = tank_candidates + intercept_candidates
+    # Deduplicate by tile, keeping the first (tank-behind-king) reason.
+    seen: set[tuple[int, int]] = set()
+    result: list[PlacementCandidate] = []
+    for placement in combined:
+        tile = (placement.tile_x, placement.tile_y)
+        if tile not in seen:
+            seen.add(tile)
+            result.append(placement)
+            if len(result) >= tactical.max_placements:
+                break
+    return result
 
 
 __all__ = [

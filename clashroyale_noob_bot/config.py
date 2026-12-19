@@ -114,6 +114,21 @@ class StrategyWeightsConfig(_Section):
     elixir_spent: float = Field(ge=0, allow_inf_nan=False)
 
 
+class MacroSettingsConfig(_Section):
+    """Settings for extended multi-play (macro) planning."""
+
+    enabled: bool
+    horizon: float = Field(gt=0, allow_inf_nan=False)
+    max_plan_depth: int = Field(ge=2, le=8)
+    max_plan_pairs: int = Field(ge=0)
+    reserve_elixir: float = Field(ge=0, allow_inf_nan=False)
+    emergency_override_threshold: float = Field(
+        ge=0, le=1, allow_inf_nan=False
+    )
+    weight_resource_efficiency: float = Field(ge=0, allow_inf_nan=False)
+    weight_projected_waste: float = Field(ge=0, allow_inf_nan=False)
+
+
 class TacticalSettingsConfig(_Section):
     tank_hitpoints: float = Field(gt=0, allow_inf_nan=False)
     ranged_min_range: float = Field(gt=0, allow_inf_nan=False)
@@ -124,6 +139,10 @@ class TacticalSettingsConfig(_Section):
     min_spell_cluster: int = Field(ge=1)
     max_placements: int = Field(ge=1)
     max_clusters: int = Field(ge=1)
+    tank_behind_king: bool
+    tank_behind_king_tiles: list[list[int]]
+    support_behind_tank_offset: list[int]
+    support_behind_tank_max_distance: float = Field(gt=0, allow_inf_nan=False)
 
 
 class IntelligenceConfig(_Section):
@@ -139,6 +158,7 @@ class IntelligenceConfig(_Section):
     planning: bool
     follow_up_delay: float = Field(ge=0, allow_inf_nan=False)
     max_plan_pairs: int = Field(ge=0)
+    macro: MacroSettingsConfig
     tactics: TacticalSettingsConfig
 
 

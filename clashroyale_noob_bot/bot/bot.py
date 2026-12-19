@@ -303,6 +303,58 @@ class Bot:
             "updated_at": None,
         }
 
+    def economy_snapshot(self) -> dict[str, object]:
+        """Latest battle economy tracker status for the API."""
+        snapshot = getattr(self.policy, "economy_snapshot", None)
+        if callable(snapshot):
+            result = snapshot()
+            if isinstance(result, dict):
+                return result
+        return {
+            "battle_id": 0,
+            "in_battle": False,
+            "timer_known": False,
+            "elapsed": None,
+            "own": {
+                "elixir": None,
+                "screen_elixir": None,
+                "model_elixir": None,
+                "spent": 0.0,
+                "regenerated": 0.0,
+                "wasted": 0.0,
+                "plays": [],
+                "cycle": None,
+                "corrections": {
+                    "screen_raises": 0,
+                    "screen_low_reads": 0,
+                    "stale_screen_reads": 0,
+                    "cycle_mismatches": 0,
+                    "unconfirmed_intents": 0,
+                },
+            },
+            "opponent": {
+                "deck": [],
+                "deck_known_count": 0,
+                "deck_complete": False,
+                "cards_seen": [],
+                "elixir_low": None,
+                "elixir_high": None,
+                "waste_low": None,
+                "waste_high": None,
+                "unseen_cost_budget": 0.0,
+                "timing_uncertainty": 0.0,
+                "availability": [],
+                "hand_size_probability": {},
+                "plays": [],
+                "estimated_from_elapsed": None,
+            },
+            "commitment": None,
+            "assumptions": [],
+            "limitations": [
+                "Economy tracker is not in a battle; no elixir or cycle is currently tracked.",
+            ],
+        }
+
     def compute_state(self) -> State | None:
         screenshot = self.emulator.take_screenshot()
         if screenshot is None:

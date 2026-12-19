@@ -275,7 +275,18 @@ def test_air_restrictions_and_air_intercept_reason() -> None:
         level=11,
         legal_tiles=legal,
     )
-    assert knight_placements == []
+    # Knight has high HP at level 11, so it qualifies for tank-behind-king
+    # build-up placements even though it can't intercept air units.
+    assert knight_placements
+    assert any(
+        item.reason.startswith("tactical_tank_behind_king")
+        for item in knight_placements
+    )
+    # No intercept placements for ground-only knight against air threats.
+    assert not any(
+        item.reason.startswith("tactical_intercept")
+        for item in knight_placements
+    )
     archer_placements = tactical_placements_for_card(
         assessment,
         card_info=CATALOG.card("archers"),

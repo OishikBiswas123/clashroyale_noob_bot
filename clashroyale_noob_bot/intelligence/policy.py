@@ -24,6 +24,7 @@ from loguru import logger
 
 from clashroyale_noob_bot.bot import plays
 from clashroyale_noob_bot.bot.plays import PlayRejected
+from clashroyale_noob_bot.intelligence.economy import BattleEconomy
 from clashroyale_noob_bot.intelligence.strategy import (
     DecisionRecord,
     StrategyEngine,
@@ -58,6 +59,7 @@ class IntelligencePolicy:
         self.mode = mode
         self.fallback = fallback
         self.engine = engine or StrategyEngine(settings=settings)
+        self._economy = BattleEconomy()
         self._lock = threading.Lock()
         self._latest_decision: DecisionRecord | None = None
         self._latest_payload: dict[str, object] | None = None
@@ -99,6 +101,10 @@ class IntelligencePolicy:
             "updated_at": updated_at,
         }
 
+    def economy_snapshot(self) -> dict[str, object]:
+        """A JSON-friendly view of the battle economy tracker."""
+        return self._economy.snapshot()
+
     def _record_decision(self, decision: DecisionRecord) -> None:
         payload = decision.to_dict()
         with self._lock:
@@ -113,8 +119,19 @@ class IntelligencePolicy:
             self._error = message
             self._updated_at = time.time()
 
-    def _evaluate(self, state: State) -> DecisionRecord | None:
+    def _evaluate(
+        self, state: State, economy: BattleEconomy | None
+    ) -> DecisionRecord | None:
         try:
+            # Only pass economy to real StrategyEngine; FixedEngine in tests
+            # only accepts state. Some tests also monkey-patch evaluate on the
+            # real engine, so we try with economy first and fall back.
+            if isinstance(self.engine, StrategyEngine):
+                try:
+                    return self.engine.evaluate(state, economy=economy)
+                except TypeError:
+                    # The evaluate method doesn't accept economy (e.g. mocked in tests).
+                    pass
             return self.engine.evaluate(state)
         except Exception as error:
             self._record_error(error)
@@ -143,9 +160,12 @@ class IntelligencePolicy:
         return play
 
     def choose(self, state: State) -> Play | None:
+        # Update the economy tracker with the current frame.
+        self._economy.observe(state)
+
         if self.mode == "shadow":
             fallback_play = self._fallback_choose(state)
-            decision = self._evaluate(state)
+            decision = self._evaluate(state, self._economy)
             if decision is not None:
                 self._record_decision(decision)
                 logger.debug(
@@ -155,7 +175,7 @@ class IntelligencePolicy:
                 )
             return fallback_play
 
-        decision = self._evaluate(state)
+        decision = self._evaluate(state, self._economy)
         if decision is None:
             return self._fallback_choose(state)
         self._record_decision(decision)
@@ -179,6 +199,9 @@ class IntelligencePolicy:
                 decision.chosen.tile_y,
                 decision.chosen_score,
             )
+        # Record the intent so the economy tracker can confirm it on the
+        # next observed frame.
+        self._economy.record_intent(state, play)
         return play
 
 

@@ -187,6 +187,61 @@ class BotController:
             "updated_at": None,
         }
 
+    def economy_snapshot(self) -> dict[str, object]:
+        """The running bot's latest battle economy tracker status, or an idle view."""
+        with self._lock:
+            bot = self._bot
+        if bot is not None:
+            snapshot = getattr(bot, "economy_snapshot", None)
+            if callable(snapshot):
+                result = snapshot()
+                if isinstance(result, dict):
+                    return result
+        return {
+            "battle_id": 0,
+            "in_battle": False,
+            "timer_known": False,
+            "elapsed": None,
+            "own": {
+                "elixir": None,
+                "screen_elixir": None,
+                "model_elixir": None,
+                "spent": 0.0,
+                "regenerated": 0.0,
+                "wasted": 0.0,
+                "plays": [],
+                "cycle": None,
+                "corrections": {
+                    "screen_raises": 0,
+                    "screen_low_reads": 0,
+                    "stale_screen_reads": 0,
+                    "cycle_mismatches": 0,
+                    "unconfirmed_intents": 0,
+                },
+            },
+            "opponent": {
+                "deck": [],
+                "deck_known_count": 0,
+                "deck_complete": False,
+                "cards_seen": [],
+                "elixir_low": None,
+                "elixir_high": None,
+                "waste_low": None,
+                "waste_high": None,
+                "unseen_cost_budget": 0.0,
+                "timing_uncertainty": 0.0,
+                "availability": [],
+                "hand_size_probability": {},
+                "plays": [],
+                "estimated_from_elapsed": None,
+            },
+            "commitment": None,
+            "assumptions": [],
+            "limitations": [
+                "Economy tracker is not in a battle; no elixir or cycle is currently tracked.",
+            ],
+        }
+
     def _running_bot(self) -> Bot:
         """The running or paused bot, or raise NOT_RUNNING."""
         with self._lock:

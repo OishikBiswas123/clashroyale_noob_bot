@@ -304,6 +304,11 @@ def operations(
             controller.intelligence_snapshot()
         )
 
+    def get_intelligence_economy() -> dict[str, Any]:
+        """The latest battle economy tracker status: own elixir/waste/cycle,
+        opponent belief/waste, commitments, assumptions and limitations."""
+        return controller.economy_snapshot()
+
     def get_unit(
         name: str, level: int = game_data.DEFAULT_LEVEL
     ) -> UnitStatsOut:
@@ -466,6 +471,12 @@ def operations(
             get_intelligence_decision,
             "GET",
             "/intelligence/decision",
+            read_only=True,
+        ),
+        Operation(
+            get_intelligence_economy,
+            "GET",
+            "/intelligence/economy",
             read_only=True,
         ),
         Operation(
