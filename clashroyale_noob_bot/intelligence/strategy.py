@@ -804,7 +804,13 @@ def _add_card_to_scenario(
     level: int,
     *,
     delay: float = 0.0,
+    duration: float | None = None,
 ) -> Scenario:
+    # ``duration`` overrides the base scenario duration. Macro planning
+    # simulates over ``macro.horizon`` (e.g. 20s) so a tank behind the king
+    # has time to walk, while single/two-card planning keeps ``base.duration``
+    # (``settings.horizon``).
+    sim_duration = base.duration if duration is None else duration
     if info.spell is not None:
         cast = SpellCast(
             side=Side.ALLY,
@@ -818,7 +824,7 @@ def _add_card_to_scenario(
             enemies=base.enemies,
             towers=base.towers,
             spells=(*base.spells, cast),
-            duration=base.duration,
+            duration=sim_duration,
             dt=base.dt,
         )
     requests = tuple(
@@ -838,7 +844,7 @@ def _add_card_to_scenario(
         enemies=base.enemies,
         towers=base.towers,
         spells=base.spells,
-        duration=base.duration,
+        duration=sim_duration,
         dt=base.dt,
     )
 
@@ -1252,6 +1258,7 @@ def _evaluate_macro_plans(
             first.placement.point,
             settings.own_level,
             delay=0.0,
+            duration=macro_settings.horizon,
         )
 
         # Track the sequence.
@@ -1269,6 +1276,11 @@ def _evaluate_macro_plans(
         total_cost = first_cost
         current_elixir_after_first = first_elixir - first_cost
         current_elapsed = elapsed
+        # Hand indices already committed to the sequence, so a follow-up is
+        # never played from the same physical hand slot twice.
+        used_hand_indices: set[int] = set()
+        if first.record.hand_index is not None:
+            used_hand_indices.add(first.record.hand_index)
 
         # Try to add follow-up plays up to max_plan_depth.
         for _depth in range(1, macro_settings.max_plan_depth):
@@ -1310,7 +1322,7 @@ def _evaluate_macro_plans(
             # Find best affordable follow-up from remaining hand.
             best_follow_up: _EvaluatedCandidate | None = None
             for candidate in ordered:
-                if candidate.record.hand_index == first.record.hand_index:
+                if candidate.record.hand_index in used_hand_indices:
                     continue
                 if candidate.cost <= available_elixir + 1e-9:
                     best_follow_up = candidate
@@ -1327,6 +1339,7 @@ def _evaluate_macro_plans(
                 best_follow_up.placement.point,
                 settings.own_level,
                 delay=next_elapsed - elapsed,
+                duration=macro_settings.horizon,
             )
 
             steps.append(
@@ -1341,7 +1354,9 @@ def _evaluate_macro_plans(
                 }
             )
             total_cost += best_follow_up.cost
-            current_elixir_after_first = available_elixir - best_follow_up.cost
+            if best_follow_up.record.hand_index is not None:
+                used_hand_indices.add(best_follow_up.record.hand_index)
+            current_elixir_after_first = projected_elixir - best_follow_up.cost
             current_elapsed = next_elapsed
 
             if len(steps) >= macro_settings.max_plan_depth:

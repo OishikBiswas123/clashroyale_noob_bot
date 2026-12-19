@@ -697,6 +697,7 @@ class BattleEconomy:
         self._stale_screen_reads = 0
         self._cycle_mismatches = 0
         self._unconfirmed_intents = 0
+        self._commitment = None
 
     def _note(self, limitation: str) -> None:
         if limitation not in self._runtime_limitations:

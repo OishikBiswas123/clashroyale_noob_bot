@@ -18,6 +18,7 @@ from clashroyale_noob_bot.intelligence.simulator import (
     run_simulation,
 )
 from clashroyale_noob_bot.intelligence.strategy import (
+    MacroSettings,
     ScenarioError,
     StrategyEngine,
     StrategySettings,
@@ -72,7 +73,9 @@ def test_doing_nothing_is_the_baseline_and_is_chosen_when_no_play_pays() -> (
     None
 ):
     state = _state()
-    decision = StrategyEngine(settings=_settings(horizon=0.2)).evaluate(state)
+    decision = StrategyEngine(
+        settings=_settings(horizon=0.2, macro=MacroSettings(enabled=False))
+    ).evaluate(state)
     assert decision.chosen is None
     assert decision.to_play() is None
     assert decision.no_op.score == 0.0

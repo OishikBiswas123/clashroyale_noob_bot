@@ -20,11 +20,16 @@ from clashroyale_noob_bot.bot.plays import Play
 from clashroyale_noob_bot.bot.policy import ScoringPolicy
 from clashroyale_noob_bot.config import Config
 from clashroyale_noob_bot.game.cards import Cards
+from clashroyale_noob_bot.game.screens import ScreenName
+from clashroyale_noob_bot.game.state import State
+from clashroyale_noob_bot.game.timer import Timer
+from clashroyale_noob_bot.game.towers import Tower, Towers
 from clashroyale_noob_bot.game.units import Units
 from clashroyale_noob_bot.intelligence.policy import IntelligencePolicy
 from clashroyale_noob_bot.intelligence.strategy import (
     CandidateRecord,
     DecisionRecord,
+    MacroSettings,
     StrategyEngine,
     StrategySettings,
 )
@@ -343,3 +348,96 @@ def test_candidate_record_is_immutable_and_serialisable() -> None:
     payload = decision.to_dict()
     assert payload["chosen_card"] == chosen.card_key
     assert payload["decision"] == chosen.card_key
+
+
+def _macro_policy_settings() -> StrategySettings:
+    return StrategySettings(
+        horizon=0.5,
+        dt=0.1,
+        max_candidates_per_card=8,
+        macro=MacroSettings(
+            horizon=20.0,
+            max_plan_depth=4,
+            max_plan_pairs=24,
+            reserve_elixir=3.0,
+            emergency_override_threshold=0.3,
+            weight_resource_efficiency=0.5,
+            weight_projected_waste=0.3,
+        ),
+    )
+
+
+def _macro_state(elapsed: float) -> State:
+    # Seconds since start = 3:00 regulation minus time left.
+    time_left = 180.0 - elapsed
+    return State(
+        allies=[],
+        enemies=[],
+        elixir=10,
+        timer=Timer(time_left=time_left),
+        towers=Towers(
+            left_enemy_princess=Tower(hp=3000.0),
+            right_enemy_princess=Tower(hp=3000.0),
+            left_ally_princess=Tower(hp=3000.0),
+            right_ally_princess=Tower(hp=3000.0),
+        ),
+        cards=[None, Cards.GIANT, Cards.ICE_SPIRIT, None, None],
+        ready=[0, 1],
+        screen=ScreenName.IN_GAME,
+    )
+
+
+def test_macro_plan_sets_economy_commitment_for_follow_up() -> None:
+    state = _macro_state(1.0)
+    fallback = FixedPolicy(None)
+    policy = IntelligencePolicy(
+        settings=_macro_policy_settings(),
+        mode="active",
+        fallback=fallback,
+    )
+    play = policy.choose(state)  # type: ignore[arg-type]
+    assert play is not None
+    assert play.hand_index == 0
+    commitment = policy._economy.commitment
+    assert commitment is not None
+    assert commitment.follow_up_card_key == "ice_spirit"
+    assert commitment.follow_up_hand_index == 1
+    assert commitment.created_elapsed == pytest.approx(1.0)
+    assert commitment.delay == pytest.approx(1.0)
+
+
+def test_due_macro_follow_up_is_executed_instead_of_fresh_evaluation() -> None:
+    # First frame: macro plan chosen and commitment created (due at 2.0s).
+    policy = IntelligencePolicy(
+        settings=_macro_policy_settings(),
+        mode="active",
+        fallback=FixedPolicy(None),
+    )
+    play1 = policy.choose(_macro_state(1.0))  # type: ignore[arg-type]
+    assert play1 is not None
+    assert policy._economy.commitment is not None
+
+    # Second frame: timer advanced past due (3.0s elapsed); the follow-up is
+    # still in hand, ready and affordable, so it is played instead of running
+    # a fresh evaluation.
+    play2 = policy.choose(_macro_state(3.0))  # type: ignore[arg-type]
+    assert play2 is not None
+    assert play2.hand_index == 1
+    assert policy._economy.commitment is None
+
+
+def test_macro_follow_up_cleared_when_no_longer_legal() -> None:
+    policy = IntelligencePolicy(
+        settings=_macro_policy_settings(),
+        mode="active",
+        fallback=FixedPolicy(None),
+    )
+    policy.choose(_macro_state(1.0))  # type: ignore[arg-type]
+    assert policy._economy.commitment is not None
+
+    # Ice spirit no longer in the planned hand slot: commitment dropped and
+    # the frame falls through to a fresh evaluation (fallback).
+    state = _macro_state(3.0)
+    state.cards = [None, Cards.GIANT, Cards.ARCHERS, None, None]  # type: ignore[assignment]
+    policy.choose(state)  # type: ignore[arg-type]
+    assert policy._economy.commitment is None

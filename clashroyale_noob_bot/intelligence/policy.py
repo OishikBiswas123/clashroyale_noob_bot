@@ -24,9 +24,13 @@ from loguru import logger
 
 from clashroyale_noob_bot.bot import plays
 from clashroyale_noob_bot.bot.plays import PlayRejected
-from clashroyale_noob_bot.intelligence.economy import BattleEconomy
+from clashroyale_noob_bot.intelligence.economy import (
+    BattleEconomy,
+    PlanCommitment,
+)
 from clashroyale_noob_bot.intelligence.strategy import (
     DecisionRecord,
+    MacroPlan,
     StrategyEngine,
     StrategySettings,
 )
@@ -160,8 +164,17 @@ class IntelligencePolicy:
         return play
 
     def choose(self, state: State) -> Play | None:
-        # Update the economy tracker with the current frame.
+        # Update the economy tracker with the current frame. This also clears
+        # any commitment when the battle resets.
         self._economy.observe(state)
+
+        # Execute a scheduled macro follow-up once it is due, before running a
+        # fresh evaluation. The follow-up takes priority so elixir is held for
+        # the planned support card instead of being spent on something else.
+        if self.mode == "active":
+            follow_up = self._maybe_execute_commitment(state)
+            if follow_up is not None:
+                return follow_up
 
         if self.mode == "shadow":
             fallback_play = self._fallback_choose(state)
@@ -199,10 +212,92 @@ class IntelligencePolicy:
                 decision.chosen.tile_y,
                 decision.chosen_score,
             )
+        # If the chosen play is the first step of a macro plan, hold elixir
+        # for the scheduled follow-up so it can be played when due.
+        if decision.chosen_macro_plan is not None:
+            self._set_macro_commitment(state, decision.chosen_macro_plan)
         # Record the intent so the economy tracker can confirm it on the
         # next observed frame.
         self._economy.record_intent(state, play)
         return play
+
+    def _maybe_execute_commitment(self, state: State) -> Play | None:
+        """Play a scheduled macro follow-up once it is due and still legal.
+
+        Returns the follow-up play, or ``None`` when there is no due
+        commitment. A due commitment whose follow-up can no longer be made
+        (wrong card in hand, not ready, not affordable, or illegal tile) is
+        cleared so the frame falls through to a fresh evaluation.
+        """
+        commitment = self._economy.commitment
+        if commitment is None or commitment.follow_up_hand_index is None:
+            return None
+        elapsed = self._economy.model_elapsed
+        if elapsed is None or not commitment.is_due(elapsed):
+            return None
+        follow_up = self._follow_up_play(state, commitment)
+        if follow_up is None:
+            # Card moved out of the planned hand slot, or the play is no
+            # longer ready/affordable/legal: drop the commitment.
+            self._economy.clear_commitment()
+            return None
+        self._economy.clear_commitment()
+        self._economy.record_intent(state, follow_up)
+        logger.info(
+            "Intelligence plays scheduled follow-up {} at ({}, {})",
+            commitment.follow_up_card_key,
+            follow_up.tile_x,
+            follow_up.tile_y,
+        )
+        return follow_up
+
+    @staticmethod
+    def _follow_up_play(
+        state: State, commitment: PlanCommitment
+    ) -> Play | None:
+        hand_index = commitment.follow_up_hand_index
+        if hand_index is None:
+            return None
+        card = plays.hand_card(state, hand_index)
+        if card is None or card.name != commitment.follow_up_card_key:
+            return None
+        if hand_index not in state.ready:
+            return None
+        if state.elixir < commitment.follow_up_cost:
+            return None
+        tile_x = commitment.follow_up_tile_x
+        tile_y = commitment.follow_up_tile_y
+        if tile_x is None or tile_y is None:
+            return None
+        if [tile_x, tile_y] not in plays.tiles_for(card, state):
+            return None
+        return plays.Play(hand_index, tile_x, tile_y)
+
+    def _set_macro_commitment(self, state: State, plan: MacroPlan) -> None:
+        """Hold elixir for the first follow-up of a newly accepted macro plan."""
+        steps = plan.steps
+        if len(steps) < 2:
+            return
+        follow_up = steps[1]
+        hand_index = follow_up.get("hand_index")
+        if hand_index is None:
+            return
+        self._economy.set_commitment(
+            PlanCommitment(
+                kind="macro_plan",
+                label=plan.label,
+                first_card_key=steps[0]["card_key"],
+                first_cost=steps[0]["cost"],
+                follow_up_card_key=follow_up["card_key"],
+                follow_up_hand_index=hand_index,
+                follow_up_tile_x=follow_up["tile_x"],
+                follow_up_tile_y=follow_up["tile_y"],
+                follow_up_cost=follow_up["cost"],
+                created_elapsed=self._economy.model_elapsed,
+                delay=follow_up["delay"],
+                reserve=plan.reserve_elixir,
+            )
+        )
 
 
 __all__ = ["IntelligencePolicy", "LiveMode"]
