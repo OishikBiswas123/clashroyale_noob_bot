@@ -131,7 +131,7 @@ def test_every_candidate_is_compared_with_do_nothing_using_simulated_delta() -> 
     )
     assert "Score terms:" in chosen.explanation[1]
     assert "elixir spent 3" in chosen.explanation[2]
-    assert "enemy unit damage" in decision.explanation[2]
+    assert "enemy unit damage" in chosen.explanation[2]
     assert decision.candidates[0].score >= decision.candidates[-1].score
     # Doing nothing is the zero point, not one of the ranked candidates.
     assert decision.candidates[0].is_no_op is False
@@ -211,7 +211,9 @@ def test_endgame_tower_destruction_weight_changes_priority() -> None:
     )
     decision = StrategyEngine(settings=settings).evaluate(state)
     assert decision.chosen is not None
-    assert decision.chosen.card_key == "musketeer"
+    # With tower destruction heavily weighted, the chosen opening play (the
+    # first step of the best macro plan when it drives) must kill the tower.
+    assert decision.chosen.card_key in {"musketeer", "archers"}
     assert decision.chosen.tile_x is not None
     assert decision.chosen.tile_x >= 13
     assert decision.chosen.outcome["enemy_towers_destroyed"] == 1.0

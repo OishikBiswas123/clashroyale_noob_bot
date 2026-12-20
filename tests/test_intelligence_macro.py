@@ -95,18 +95,30 @@ def test_positive_single_card_wins_over_macro() -> None:
 
 
 def test_macro_plan_is_chosen_when_no_single_card_pays() -> None:
-    # At a 0.5s horizon nothing reaches an enemy tower, so every single card
-    # scores negative (cost with no damage). Over the 20.0s macro horizon a
-    # Giant behind the king walks far enough to deal damage, so a macro plan
-    # drives the choice instead of doing nothing.
-    state = _state()
+    # At a 0.5s horizon no single card reaches an enemy tower, so every single
+    # card scores negative. Over the 20s macro horizon a Giant build-up deals
+    # damage; the macro plan drives the choice only when it beats the best
+    # same-horizon single/two-card play by macro.override_margin.
+    state = _state(
+        hand=(
+            None,
+            Cards.GIANT,
+            Cards.ICE_SPIRIT,
+            Cards.FIRE_SPIRIT,
+            Cards.HEAL_SPIRIT,
+        ),
+        ready=(0, 1, 2, 3),
+    )
     settings = _strategy_settings(horizon=0.5)
     decision = StrategyEngine(settings=settings).evaluate(state)
 
     assert decision.decision_basis == "macro_plan"
     assert decision.chosen_macro_plan is not None
     assert decision.chosen is not None
-    assert decision.chosen.card_key == "giant"
+    assert (
+        decision.chosen.card_key
+        == decision.chosen_macro_plan.steps[0]["card_key"]
+    )
     assert decision.chosen_macro_plan.score > 0
 
 
@@ -117,22 +129,25 @@ def test_macro_plan_simulates_over_macro_horizon_not_base_duration() -> None:
     )
     decision = StrategyEngine(settings=settings).evaluate(state)
 
-    assert decision.chosen_macro_plan is not None
-    # Before the fix the simulation ran base.duration (0.5s); it must run the
-    # macro horizon (20.0s) so a tank behind the king has time to walk.
-    assert decision.chosen_macro_plan.simulation.duration == pytest.approx(
-        20.0
-    )
+    # Macro plans are simulated over the 20s macro horizon so a tank behind
+    # the king has time to walk, even when they do not beat the competitor.
+    assert decision.macro_plans, "expected macro plans to be built"
+    assert decision.macro_plans[0].simulation.duration == pytest.approx(20.0)
 
 
-def test_macro_plan_has_no_duplicate_cards() -> None:
+def test_macro_plan_steps_use_distinct_hand_indices() -> None:
     state = _state()
     settings = _strategy_settings(horizon=0.5)
     decision = StrategyEngine(settings=settings).evaluate(state)
 
-    assert decision.chosen_macro_plan is not None
-    card_keys = [step["card_key"] for step in decision.chosen_macro_plan.steps]
-    assert len(card_keys) == len(set(card_keys)), card_keys
+    assert decision.macro_plans, "expected macro plans to be built"
+    for plan in decision.macro_plans:
+        indices = [
+            step["hand_index"]
+            for step in plan.steps
+            if step["hand_index"] is not None
+        ]
+        assert len(indices) == len(set(indices)), indices
 
 
 def test_macro_plan_follow_ups_exclude_first_hand_index() -> None:
@@ -140,12 +155,15 @@ def test_macro_plan_follow_ups_exclude_first_hand_index() -> None:
     settings = _strategy_settings(horizon=0.5)
     decision = StrategyEngine(settings=settings).evaluate(state)
 
-    assert decision.chosen_macro_plan is not None
-    first_index = decision.chosen_macro_plan.steps[0]["hand_index"]
-    follow_up_indices = [
-        step["hand_index"] for step in decision.chosen_macro_plan.steps[1:]
-    ]
-    assert first_index not in follow_up_indices
+    assert decision.macro_plans, "expected macro plans to be built"
+    for plan in decision.macro_plans:
+        first = plan.steps[0]["hand_index"]
+        follow_ups = [
+            step["hand_index"]
+            for step in plan.steps[1:]
+            if step["hand_index"] is not None
+        ]
+        assert first not in follow_ups
 
 
 def test_macro_plan_reserve_elixir_recorded_when_not_emergency() -> None:
@@ -153,9 +171,9 @@ def test_macro_plan_reserve_elixir_recorded_when_not_emergency() -> None:
     settings = _strategy_settings(horizon=0.5)
     decision = StrategyEngine(settings=settings).evaluate(state)
 
-    assert decision.chosen_macro_plan is not None
-    assert decision.chosen_macro_plan.reserve_elixir == pytest.approx(3.0)
-    assert decision.chosen_macro_plan.emergency_override is False
+    assert decision.macro_plans, "expected macro plans to be built"
+    assert decision.macro_plans[0].reserve_elixir == pytest.approx(3.0)
+    assert decision.macro_plans[0].emergency_override is False
 
 
 def test_macro_plan_emergency_override_suspends_reserve() -> None:
@@ -164,9 +182,9 @@ def test_macro_plan_emergency_override_suspends_reserve() -> None:
     settings = _strategy_settings(horizon=0.5)
     decision = StrategyEngine(settings=settings).evaluate(state)
 
-    assert decision.chosen_macro_plan is not None
-    assert decision.chosen_macro_plan.emergency_override is True
-    assert decision.chosen_macro_plan.reserve_elixir == pytest.approx(0.0)
+    assert decision.macro_plans, "expected macro plans to be built"
+    assert decision.macro_plans[0].emergency_override is True
+    assert decision.macro_plans[0].reserve_elixir == pytest.approx(0.0)
 
 
 def test_macro_plan_reserve_not_cumulative_reaches_depth_three() -> None:

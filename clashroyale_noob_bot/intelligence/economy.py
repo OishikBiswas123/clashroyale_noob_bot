@@ -599,6 +599,7 @@ class PlanCommitment:
     created_elapsed: float | None
     delay: float
     reserve: float
+    emergency_override: bool = False
 
     def due_elapsed(self) -> float | None:
         if self.created_elapsed is None:
@@ -633,6 +634,7 @@ class PlanCommitment:
             "delay": self.delay,
             "due_elapsed": None if due is None else round(due, 3),
             "reserve": self.reserve,
+            "emergency_override": self.emergency_override,
         }
 
 

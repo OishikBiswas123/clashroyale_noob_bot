@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from clashroyale_noob_bot.bot import plays
 from clashroyale_noob_bot.game import game_data
 from clashroyale_noob_bot.game.towers import UNKNOWN_HP, UNKNOWN_LEVEL
+from clashroyale_noob_bot.intelligence import mechanics
 from clashroyale_noob_bot.intelligence.arena import (
     HEIGHT,
     TOWER_CENTRES,
@@ -26,6 +27,7 @@ from clashroyale_noob_bot.intelligence.arena import (
     PlacementCandidate,
     Point,
     candidate_placements,
+    default_arena,
     tile_centre,
 )
 from clashroyale_noob_bot.intelligence.catalog import (
@@ -34,6 +36,7 @@ from clashroyale_noob_bot.intelligence.catalog import (
     CatalogError,
     default_catalog,
 )
+from clashroyale_noob_bot.intelligence.economy import ElixirModel
 from clashroyale_noob_bot.intelligence.simulator import (
     Scenario,
     Side,
@@ -47,6 +50,7 @@ from clashroyale_noob_bot.intelligence.tactics import (
     TacticalAssessment,
     TacticalSettings,
     assess_tactics,
+    defensive_placements_for_card,
     tactical_placements_for_card,
 )
 
@@ -143,6 +147,17 @@ class MacroSettings:
     emergency_override_threshold: float = 0.3
     weight_resource_efficiency: float = 0.5
     weight_projected_waste: float = 0.3
+    # Same-horizon comparison: a macro/build-up plan must beat the best
+    # single/two-card play by this fraction of that play's score to take over.
+    override_margin: float = 0.15
+    # Cap on opening plays tried for macro plans (including build-up tiles).
+    max_first_candidates: int = 6
+    # A tank build-up plan waits until the tank has walked at least this many
+    # tiles before placing its support; the support tile is projected that far
+    # behind the tank along its path.
+    support_min_advance: float = 1.5
+    # Longest a macro follow-up commitment is held before being dropped.
+    commitment_timeout: float = 8.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -169,6 +184,20 @@ class MacroSettings:
             self.weight_projected_waste < 0
         ):
             raise ValueError("macro.weight_projected_waste must be >= 0")
+        if not math.isfinite(self.override_margin) or self.override_margin < 0:
+            raise ValueError("macro.override_margin must be >= 0")
+        if self.max_first_candidates < 1:
+            raise ValueError("macro.max_first_candidates must be >= 1")
+        if (
+            not math.isfinite(self.support_min_advance)
+            or self.support_min_advance < 0
+        ):
+            raise ValueError("macro.support_min_advance must be >= 0")
+        if (
+            not math.isfinite(self.commitment_timeout)
+            or self.commitment_timeout <= 0
+        ):
+            raise ValueError("macro.commitment_timeout must be positive")
 
     @classmethod
     def from_dict(cls, values: Mapping[str, object]) -> MacroSettings:
@@ -199,6 +228,10 @@ class MacroSettings:
                 "weight_resource_efficiency", 0.5
             ),
             weight_projected_waste=number("weight_projected_waste", 0.3),
+            override_margin=number("override_margin", 0.15),
+            max_first_candidates=integer("max_first_candidates", 6),
+            support_min_advance=number("support_min_advance", 1.5),
+            commitment_timeout=number("commitment_timeout", 8.0),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -211,6 +244,111 @@ class MacroSettings:
             "emergency_override_threshold": self.emergency_override_threshold,
             "weight_resource_efficiency": self.weight_resource_efficiency,
             "weight_projected_waste": self.weight_projected_waste,
+            "override_margin": self.override_margin,
+            "max_first_candidates": self.max_first_candidates,
+            "support_min_advance": self.support_min_advance,
+            "commitment_timeout": self.commitment_timeout,
+        }
+
+
+@dataclass(frozen=True)
+class DefenseSettings:
+    """Explicit, tunable thresholds for the defense-first gate.
+
+    These are common-sense heuristics, not game data: tower-destroying
+    damage, critical tower health, tanks and pushes are always defended;
+    other chip damage is only answered when prevented tower HP per elixir
+    meets ``min_damage_per_elixir`` (reduced in overtime or when an allied
+    tower is already low). Elixir is valued at ``elixir_value_hp`` tower HP
+    for judging whether a trade is worth it.
+    """
+
+    enabled: bool = True
+    horizon: float = 12.0
+    min_damage_per_elixir: float = 30.0
+    elixir_value_hp: float = 30.0
+    critical_tower_fraction: float = 0.25
+    low_tower_fraction: float = 0.5
+    urgent_threshold_factor: float = 0.5
+    max_candidates_per_card: int = 6
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ValueError("defense.enabled must be true or false")
+        if not math.isfinite(self.horizon) or self.horizon <= 0:
+            raise ValueError("defense.horizon must be positive")
+        if (
+            not math.isfinite(self.min_damage_per_elixir)
+            or self.min_damage_per_elixir < 0
+        ):
+            raise ValueError("defense.min_damage_per_elixir must be >= 0")
+        if not math.isfinite(self.elixir_value_hp) or (
+            self.elixir_value_hp <= 0
+        ):
+            raise ValueError("defense.elixir_value_hp must be positive")
+        if not math.isfinite(self.critical_tower_fraction) or not (
+            0 <= self.critical_tower_fraction <= 1
+        ):
+            raise ValueError(
+                "defense.critical_tower_fraction must be between 0 and 1"
+            )
+        if not math.isfinite(self.low_tower_fraction) or not (
+            0 <= self.low_tower_fraction <= 1
+        ):
+            raise ValueError(
+                "defense.low_tower_fraction must be between 0 and 1"
+            )
+        if self.critical_tower_fraction > self.low_tower_fraction:
+            raise ValueError(
+                "defense.critical_tower_fraction must not exceed "
+                "defense.low_tower_fraction"
+            )
+        if not math.isfinite(self.urgent_threshold_factor) or not (
+            0 <= self.urgent_threshold_factor <= 1
+        ):
+            raise ValueError(
+                "defense.urgent_threshold_factor must be between 0 and 1"
+            )
+        if self.max_candidates_per_card < 1:
+            raise ValueError("defense.max_candidates_per_card must be >= 1")
+
+    @classmethod
+    def from_dict(cls, values: Mapping[str, object]) -> DefenseSettings:
+        def number(name: str, default: float) -> float:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Defense setting {name} must be a number")
+            return float(raw)
+
+        def integer(name: str, default: int) -> int:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Defense setting {name} must be a number")
+            if int(raw) != raw:
+                raise ValueError(f"Defense setting {name} must be an integer")
+            return int(raw)
+
+        return cls(
+            enabled=values.get("enabled", True),
+            horizon=number("horizon", 12.0),
+            min_damage_per_elixir=number("min_damage_per_elixir", 30.0),
+            elixir_value_hp=number("elixir_value_hp", 30.0),
+            critical_tower_fraction=number("critical_tower_fraction", 0.25),
+            low_tower_fraction=number("low_tower_fraction", 0.5),
+            urgent_threshold_factor=number("urgent_threshold_factor", 0.5),
+            max_candidates_per_card=integer("max_candidates_per_card", 6),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "horizon": self.horizon,
+            "min_damage_per_elixir": self.min_damage_per_elixir,
+            "elixir_value_hp": self.elixir_value_hp,
+            "critical_tower_fraction": self.critical_tower_fraction,
+            "low_tower_fraction": self.low_tower_fraction,
+            "urgent_threshold_factor": self.urgent_threshold_factor,
+            "max_candidates_per_card": self.max_candidates_per_card,
         }
 
 
@@ -229,6 +367,7 @@ class StrategySettings:
     follow_up_delay: float = 1.0
     max_plan_pairs: int = 12
     macro: MacroSettings = field(default_factory=MacroSettings)
+    defense: DefenseSettings = field(default_factory=DefenseSettings)
 
     def __post_init__(self) -> None:
         for name in ("own_level", "opponent_level", "tower_level"):
@@ -289,6 +428,9 @@ class StrategySettings:
         raw_macro = values.get("macro", {})
         if not isinstance(raw_macro, Mapping):
             raise ValueError("Strategy setting macro must be a mapping")
+        raw_defense = values.get("defense", {})
+        if not isinstance(raw_defense, Mapping):
+            raise ValueError("Strategy setting defense must be a mapping")
         tactical_raw = values.get("tactical", True)
         planning_raw = values.get("planning", True)
         if not isinstance(tactical_raw, bool) or not isinstance(
@@ -322,6 +464,7 @@ class StrategySettings:
                 _number(values, "max_plan_pairs", 12, integer=True)
             ),
             macro=MacroSettings.from_dict(raw_macro),
+            defense=DefenseSettings.from_dict(raw_defense),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -339,6 +482,7 @@ class StrategySettings:
             "follow_up_delay": self.follow_up_delay,
             "max_plan_pairs": self.max_plan_pairs,
             "macro": self.macro.to_dict(),
+            "defense": self.defense.to_dict(),
         }
 
 
@@ -582,6 +726,8 @@ class DecisionRecord:
     tactics: dict[str, object] = field(default_factory=dict)
     chosen_macro_plan: MacroPlan | None = None
     macro_plans: tuple[MacroPlan, ...] = ()
+    macro_competitor: dict[str, object] = field(default_factory=dict)
+    defense: dict[str, object] = field(default_factory=dict)
 
     @property
     def chosen_card(self) -> str | None:
@@ -626,7 +772,9 @@ class DecisionRecord:
                 else self.chosen_macro_plan.to_dict()
             ),
             "macro_plans": [plan.to_dict() for plan in self.macro_plans],
+            "macro_competitor": self.macro_competitor,
             "tactics": self.tactics,
+            "defense": self.defense,
             "no_op": self.no_op.to_dict(),
             "candidates": [item.to_dict() for item in self.candidates],
             "horizon": self.horizon,
@@ -897,6 +1045,480 @@ class _EvaluatedCandidate:
     cost: float
 
 
+@dataclass(frozen=True)
+class _DefenseCandidate:
+    hand_index: int
+    card: Card
+    info: CardInfo
+    placement: PlacementCandidate
+    cost: float
+    prevented_damage: float
+    prevented_towers_destroyed: float
+    prevented_hp_value: float
+    prevented_per_elixir: float
+    net_hp_value: float
+    incomplete_reasons: tuple[str, ...] = ()
+
+
+def _tower_hp_fraction(
+    state: State, tower_name: str, settings: StrategySettings
+) -> tuple[float | None, str | None]:
+    """Tower HP fraction and an optional limitation when HP is unread."""
+    tower = getattr(state.towers, tower_name, None)
+    if tower is None:
+        return None, f"Tower {tower_name} is not present in the tower state."
+    if tower.hp == 0:
+        return 0.0, None
+    kind = _tower_kind(tower_name)
+    level = (
+        tower.level
+        if tower.level != UNKNOWN_LEVEL and tower.level > 0
+        else settings.tower_level
+    )
+    max_hp = game_data.tower_hitpoints(kind, level)
+    if max_hp is None or max_hp <= 0:
+        return None, (
+            f"Tower {tower_name} full HP at level {level} is unknown; "
+            "its HP fraction could not be evaluated."
+        )
+    if math.isinf(tower.hp):
+        return 1.0, (
+            f"Tower HP not read for {tower_name}; defense urgency assumes "
+            "full HP at the assumed tower level."
+        )
+    return max(0.0, min(1.0, float(tower.hp) / float(max_hp))), None
+
+
+def _defense_urgency(
+    state: State,
+    assessment: TacticalAssessment,
+    settings: StrategySettings,
+) -> tuple[list[str], list[str], bool]:
+    defense = settings.defense
+    reasons: list[str] = []
+    limitations: list[str] = []
+    low_tower = False
+    tower_level = settings.tower_level
+    max_ally_hp = float(
+        game_data.tower_hitpoints("princess", tower_level) or 0
+    )
+    for threat in assessment.threats:
+        if threat.is_tank:
+            reasons.append(f"tank:{threat.card_key}")
+        tower_name = threat.target_tower
+        fraction, note = _tower_hp_fraction(state, tower_name, settings)
+        if note is not None and note not in limitations:
+            limitations.append(note)
+        if fraction is not None:
+            if fraction <= defense.critical_tower_fraction + 1e-9:
+                reasons.append(f"critical_tower:{tower_name}@{fraction:.0%}")
+            if fraction <= defense.low_tower_fraction + 1e-9:
+                low_tower = True
+        tower = getattr(state.towers, tower_name, None)
+        tower_hp = (
+            float(tower.hp)
+            if tower is not None and math.isfinite(tower.hp)
+            else max_ally_hp
+        )
+        projected: float | None = None
+        if (
+            threat.eta_to_tower is not None
+            and threat.eta_to_tower <= defense.horizon + 1e-9
+        ):
+            if threat.one_shot:
+                # A one-shot unit attacks once and is removed; its projected
+                # pressure is that single hit, not dps * remaining time.
+                projected = threat.single_hit_damage
+                if projected is None:
+                    projected = threat.estimated_tower_damage
+            elif threat.dps is not None:
+                projected = threat.dps * max(
+                    0.0, defense.horizon - threat.eta_to_tower
+                )
+            if threat.estimated_tower_damage is not None:
+                if threat.one_shot:
+                    projected = threat.estimated_tower_damage
+                else:
+                    projected = max(
+                        projected or 0.0, threat.estimated_tower_damage
+                    )
+        if (
+            projected is not None
+            and tower_hp > 0
+            and projected >= tower_hp - 1e-9
+        ):
+            reasons.append(f"lethal_damage:{tower_name}")
+        elif threat.dps is None and threat.eta_to_tower is not None:
+            limitations.append(
+                f"{threat.card_key}: damage is unknown, so whether it is "
+                "lethal within the defense horizon could not be evaluated."
+            )
+    reasons.extend(
+        f"push:{push.anchor_card_key or 'unknown'}"
+        for push in assessment.pushes
+    )
+    if state.timer.overtime:
+        low_tower = True
+    return reasons, limitations, low_tower
+
+
+def _defense_record(
+    candidate: _DefenseCandidate,
+    *,
+    base_scenario: Scenario,
+    baseline_outcome: dict[str, float],
+    catalog: Catalog,
+    settings: StrategySettings,
+    weights: StrategyWeights,
+    assumptions: tuple[str, ...],
+) -> CandidateRecord:
+    scenario = _add_card_to_scenario(
+        base_scenario,
+        candidate.card,
+        candidate.info,
+        candidate.placement.point,
+        settings.own_level,
+    )
+    result = run_simulation(scenario, catalog=catalog)
+    outcome = outcome_vector(result, elixir_spent=candidate.cost)
+    delta = {
+        key: outcome.get(key, 0.0) - baseline_outcome.get(key, 0.0)
+        for key in outcome
+    }
+    terms = score_terms(delta, cost=candidate.cost, weights=weights)
+    score = sum(terms.values())
+    card_limitations = _card_limitations(candidate.card, candidate.info)
+    candidate_limitations = tuple(
+        dict.fromkeys((*card_limitations, *result.incomplete_reasons))
+    )
+    label = (
+        f"{candidate.card.name} at "
+        f"({candidate.placement.tile_x}, {candidate.placement.tile_y})"
+    )
+    info = candidate.info
+    record = CandidateRecord(
+        label=label,
+        kind=(
+            "spell"
+            if info.spell is not None
+            else ("building" if info.card_type == "building" else "troop")
+        ),
+        hand_index=candidate.hand_index,
+        card_key=candidate.card.name,
+        tile_x=candidate.placement.tile_x,
+        tile_y=candidate.placement.tile_y,
+        cost=candidate.cost,
+        score=score,
+        outcome=outcome,
+        delta=delta,
+        simulation=SimulationSummary.of(result),
+        terms=terms,
+        assumptions=assumptions,
+        limitations=candidate_limitations,
+        explanation=(),
+        placement_reason=candidate.placement.reason,
+    )
+    return replace(
+        record,
+        explanation=_candidate_explanation(record, baseline_outcome),
+    )
+
+
+def _evaluate_defense(
+    state: State,
+    assessment: TacticalAssessment,
+    base_scenario: Scenario,
+    baseline_outcome: dict[str, float],
+    catalog: Catalog,
+    settings: StrategySettings,
+    weights: StrategyWeights,
+) -> tuple[
+    dict[str, object],
+    _DefenseCandidate | None,
+    CandidateRecord | None,
+    list[str],
+    list[str],
+]:
+    """Defense-first gate: value prevented tower damage against elixir.
+
+    Returns the JSON-friendly defense record, the chosen defensive candidate
+    when a defensive play should take priority, its standard-horizon record,
+    and assumptions/limitations to merge into the decision.
+    """
+    defense = settings.defense
+    assumptions: list[str] = []
+    limitations: list[str] = []
+    result: dict[str, object] = {
+        "enabled": defense.enabled,
+        "threatened": bool(assessment.threats),
+        "horizon": defense.horizon,
+        "urgent": False,
+        "urgent_reasons": [],
+        "action": "disabled",
+        "reason": "Defense gate is disabled.",
+        "chosen": False,
+        "accepted_damage": 0.0,
+        "prevented_damage": 0.0,
+        "cost": 0.0,
+        "evaluated_candidates": 0,
+        "best": None,
+        "assumptions": assumptions,
+        "limitations": limitations,
+    }
+    if not defense.enabled:
+        return result, None, None, assumptions, limitations
+    if not assessment.threats:
+        result.update(
+            action="no_threat",
+            reason=(
+                "No enemy threat recognised; the board is safe for offense."
+            ),
+        )
+        return result, None, None, assumptions, limitations
+
+    urgent_reasons, urgency_limitations, low_tower = _defense_urgency(
+        state, assessment, settings
+    )
+    for note in urgency_limitations:
+        if note not in limitations:
+            limitations.append(note)
+    urgent = bool(urgent_reasons)
+    effective_threshold = defense.min_damage_per_elixir
+    if low_tower or state.timer.overtime:
+        effective_threshold *= defense.urgent_threshold_factor
+    assumptions.extend(
+        [
+            (
+                f"Defense gate simulates {defense.horizon:.1f}s ahead before "
+                "offense; prevented tower HP is the do-nothing ally tower "
+                "damage minus the play's ally tower damage over that horizon."
+            ),
+            (
+                "Defense thresholds are heuristics, not game data: lethal "
+                "tower damage, a threatened tower at or below "
+                f"{defense.critical_tower_fraction:.0%} HP, tanks and pushes "
+                "are urgent; other chip is answered only when prevented HP "
+                f"per elixir >= {effective_threshold:g} and prevented HP "
+                f"exceeds elixir cost valued at {defense.elixir_value_hp:g} "
+                "HP per elixir."
+            ),
+        ]
+    )
+    if low_tower or state.timer.overtime:
+        assumptions.append(
+            "Low tower HP or overtime applies defense.urgent_threshold_factor "
+            f"({defense.urgent_threshold_factor:g}), lowering the non-urgent "
+            f"threshold to {effective_threshold:g} HP per elixir."
+        )
+
+    defense_scenario = replace(base_scenario, duration=defense.horizon)
+    baseline_result = run_simulation(defense_scenario, catalog=catalog)
+    baseline_outcome = outcome_vector(baseline_result, elixir_spent=0.0)
+    baseline_damage = float(baseline_outcome["ally_tower_damage"])
+    baseline_destroyed = float(baseline_outcome["ally_towers_destroyed"])
+    for reason in baseline_result.incomplete_reasons:
+        if reason not in limitations:
+            limitations.append(reason)
+    princess_max_hp = float(
+        game_data.tower_hitpoints("princess", settings.tower_level) or 0.0
+    )
+
+    candidates: list[_DefenseCandidate] = []
+    evaluated_count = 0
+    for hand_index, card in plays.affordable_hand(state):
+        cost = float(_card_min_cost(card))
+        try:
+            info = catalog.card(card.name)
+        except CatalogError:
+            continue
+        legal = {(int(x), int(y)) for x, y in plays.tiles_for(card, state)}
+        spell = None
+        if info.spell is not None:
+            try:
+                spell = catalog.spell_stats(card.name, settings.own_level)
+            except CatalogError:
+                spell = None
+        placements = defensive_placements_for_card(
+            assessment,
+            card_info=info,
+            catalog=catalog,
+            level=settings.own_level,
+            legal_tiles=sorted(legal),
+            settings=settings.tactics,
+            spell=spell,
+            include_tactical=settings.tactical,
+            max_placements=defense.max_candidates_per_card,
+        )
+        for placement in placements:
+            if (placement.tile_x, placement.tile_y) not in legal:
+                continue
+            scenario = _add_card_to_scenario(
+                defense_scenario,
+                card,
+                info,
+                placement.point,
+                settings.own_level,
+            )
+            simulation = run_simulation(scenario, catalog=catalog)
+            outcome = outcome_vector(simulation, elixir_spent=cost)
+            evaluated_count += 1
+            prevented_damage = max(
+                0.0,
+                baseline_damage - float(outcome["ally_tower_damage"]),
+            )
+            prevented_destroyed = max(
+                0.0,
+                baseline_destroyed - float(outcome["ally_towers_destroyed"]),
+            )
+            prevented_hp = (
+                prevented_damage + prevented_destroyed * princess_max_hp
+            )
+            per_elixir = prevented_hp / max(cost, 1e-9)
+            candidates.append(
+                _DefenseCandidate(
+                    hand_index=hand_index,
+                    card=card,
+                    info=info,
+                    placement=placement,
+                    cost=cost,
+                    prevented_damage=prevented_damage,
+                    prevented_towers_destroyed=prevented_destroyed,
+                    prevented_hp_value=prevented_hp,
+                    prevented_per_elixir=per_elixir,
+                    net_hp_value=prevented_hp - cost * defense.elixir_value_hp,
+                    incomplete_reasons=tuple(simulation.incomplete_reasons),
+                )
+            )
+            for reason in simulation.incomplete_reasons:
+                if reason not in limitations:
+                    limitations.append(reason)
+    candidates.sort(
+        key=lambda item: (
+            -item.prevented_hp_value,
+            item.cost,
+            item.placement.tile_x,
+            item.placement.tile_y,
+            item.hand_index,
+        )
+    )
+    best = (
+        candidates[0]
+        if candidates and candidates[0].prevented_hp_value > 1e-9
+        else None
+    )
+    best_dict: dict[str, object] | None = None
+    if best is not None:
+        best_dict = {
+            "card_key": best.card.name,
+            "hand_index": best.hand_index,
+            "tile_x": best.placement.tile_x,
+            "tile_y": best.placement.tile_y,
+            "placement_reason": best.placement.reason,
+            "cost": best.cost,
+            "prevented_damage": round(best.prevented_damage, 4),
+            "prevented_towers_destroyed": best.prevented_towers_destroyed,
+            "prevented_hp_value": round(best.prevented_hp_value, 4),
+            "prevented_per_elixir": round(best.prevented_per_elixir, 4),
+            "net_hp_value": round(best.net_hp_value, 4),
+        }
+    result.update(
+        urgent=urgent,
+        urgent_reasons=sorted(set(urgent_reasons)),
+        effective_threshold_damage_per_elixir=effective_threshold,
+        min_damage_per_elixir=defense.min_damage_per_elixir,
+        elixir_value_hp=defense.elixir_value_hp,
+        baseline_ally_tower_damage=round(baseline_damage, 4),
+        baseline_ally_towers_destroyed=baseline_destroyed,
+        evaluated_candidates=evaluated_count,
+        best=best_dict,
+    )
+    chosen: _DefenseCandidate | None = None
+    chosen_record: CandidateRecord | None = None
+    if best is None:
+        if baseline_damage <= 1e-9:
+            result.update(
+                action="accept_chip",
+                reason=(
+                    "Threat(s) are present but the simulation projects no "
+                    f"ally tower damage within {defense.horizon:.1f}s; no "
+                    "elixir spent on defense."
+                ),
+            )
+        else:
+            result.update(
+                action="no_effective_defense",
+                reason=(
+                    "A threat is present and doing nothing takes "
+                    f"{baseline_damage:.1f} tower damage within "
+                    f"{defense.horizon:.1f}s, but no affordable defensive "
+                    "placement prevented any of it; no elixir spent."
+                ),
+            )
+    elif urgent:
+        chosen = best
+        result.update(
+            action="defend",
+            reason=(
+                "Urgent defense ("
+                + ", ".join(sorted(set(urgent_reasons)))
+                + f"): {best.card.name} at ({best.placement.tile_x}, "
+                f"{best.placement.tile_y}) prevents "
+                f"{best.prevented_hp_value:.1f} tower HP for "
+                f"{best.cost:g} elixir "
+                f"({best.prevented_per_elixir:.1f} HP/elixir)."
+            ),
+        )
+    elif (
+        best.prevented_per_elixir >= effective_threshold - 1e-9
+        and best.net_hp_value >= -1e-9
+    ):
+        chosen = best
+        result.update(
+            action="defend",
+            reason=(
+                f"Worthwhile trade: {best.card.name} at "
+                f"({best.placement.tile_x}, {best.placement.tile_y}) "
+                f"prevents {best.prevented_hp_value:.1f} tower HP for "
+                f"{best.cost:g} elixir ({best.prevented_per_elixir:.1f} "
+                f"HP/elixir >= {effective_threshold:g}; net HP value "
+                f"{best.net_hp_value:+.1f})."
+            ),
+        )
+    else:
+        result.update(
+            action="accept_chip",
+            reason=(
+                f"Bad trade to defend: best play {best.card.name} prevents "
+                f"{best.prevented_hp_value:.1f} tower HP for "
+                f"{best.cost:g} elixir ({best.prevented_per_elixir:.1f} "
+                f"HP/elixir vs threshold {effective_threshold:g}; net HP "
+                f"value {best.net_hp_value:+.1f}); accepting "
+                f"{baseline_damage:.1f} chip damage and keeping elixir."
+            ),
+        )
+    if chosen is not None:
+        result.update(
+            chosen=True,
+            prevented_damage=round(chosen.prevented_damage, 4),
+            cost=chosen.cost,
+            accepted_damage=round(
+                max(0.0, baseline_damage - chosen.prevented_damage), 4
+            ),
+        )
+        chosen_record = _defense_record(
+            chosen,
+            base_scenario=base_scenario,
+            baseline_outcome=baseline_outcome,
+            catalog=catalog,
+            settings=settings,
+            weights=weights,
+            assumptions=tuple(assumptions),
+        )
+    else:
+        result.update(accepted_damage=round(baseline_damage, 4))
+    return result, chosen, chosen_record, assumptions, limitations
+
+
 def _evaluate_plans(
     *,
     state: State,
@@ -1142,46 +1764,189 @@ class MacroPlan:
         }
 
 
-def _evaluate_macro_plans(
-    *,
+def _project_macro_elixir(
+    economy: BattleEconomy | None,
+    current_elixir: float,
+    current_elapsed: float,
+    next_elapsed: float,
+) -> float:
+    """Project elixir at ``next_elapsed`` using the economy or phase rates."""
+    model = (
+        economy.model
+        if economy is not None and economy.in_battle
+        else ElixirModel.from_game_data()
+    )
+    projected = model.advance(current_elixir, current_elapsed, next_elapsed)
+    return float(min(projected[0], model.max_elixir))
+
+
+def _tank_build_up_speed(
+    first: _EvaluatedCandidate,
+    catalog: Catalog,
+    settings: StrategySettings,
+) -> tuple[float, float] | None:
+    """Tank walking speed (tiles/s) and deploy time for a build-up opener."""
+    if not first.placement.reason.startswith("tactical_tank_behind_king"):
+        return None
+    unit_key = first.info.primary_unit
+    if unit_key is None:
+        return None
+    try:
+        stats = catalog.unit_stats(
+            first.card.name, unit_key, settings.own_level
+        )
+    except CatalogError:
+        return None
+    speed_tps = mechanics.speed_tiles_per_second(stats.speed)
+    if speed_tps is None or speed_tps <= 0:
+        return None
+    return speed_tps, float(stats.deploy_time or 0.0)
+
+
+def _support_behind_tank_placement(
     state: State,
-    base_scenario: Scenario,
+    *,
+    support_card: Card,
+    tank_card_name: str,
+    tank_start: Point,
+    tank_speed: float,
+    tank_deploy: float,
+    relative_delay: float,
+    settings: StrategySettings,
+) -> PlacementCandidate | None:
+    """Derive a support tile behind the tank's projected walking position."""
+    tactics = settings.tactics
+    left_hp = state.towers.left_enemy_princess.hp
+    right_hp = state.towers.right_enemy_princess.hp
+    if tank_start[0] < WIDTH / 2:
+        target_name = "left_enemy_princess" if left_hp != 0 else "enemy_king"
+    else:
+        target_name = "right_enemy_princess" if right_hp != 0 else "enemy_king"
+    target = TOWER_CENTRES.get(target_name)
+    if target is None:
+        return None
+    arena = default_arena()
+    path = arena.path(tank_start, target)
+    walked = max(0.0, relative_delay - tank_deploy) * tank_speed
+    tank_point = arena.advance_along_path(tank_start, path, walked)
+    offset = tactics.support_behind_tank_offset
+    behind = max(1.0, abs(float(offset[0])))
+    lateral = float(offset[1])
+    support_distance = max(0.0, walked - behind)
+    base = arena.advance_along_path(tank_start, path, support_distance)
+    support_point = (base[0] + lateral, base[1])
+    legal = sorted(
+        {(int(x), int(y)) for x, y in plays.tiles_for(support_card, state)}
+    )
+    if not legal:
+        return None
+    max_distance = tactics.support_behind_tank_max_distance
+    ranked: list[tuple[float, float, int, int]] = []
+    for tile_x, tile_y in legal:
+        point = tile_centre(tile_x, tile_y)
+        gap = mechanics.distance_between(point, support_point)
+        tank_gap = mechanics.distance_between(point, tank_point)
+        if max_distance > 0 and tank_gap > max_distance + 1e-9:
+            continue
+        ranked.append((gap, tank_gap, tile_x, tile_y))
+    if not ranked:
+        return None
+    ranked.sort()
+    _, _, tile_x, tile_y = ranked[0]
+    return PlacementCandidate(
+        tile_x,
+        tile_y,
+        tile_centre(tile_x, tile_y),
+        (
+            f"macro_support_behind_tank: {support_card.name} behind "
+            f"{tank_card_name} projected at "
+            f"({tank_point[0]:.1f}, {tank_point[1]:.1f})"
+        ),
+    )
+
+
+def _scenario_score(
+    scenario: Scenario,
+    *,
     baseline_outcome: dict[str, float],
+    cost: float,
+    catalog: Catalog,
+    weights: StrategyWeights,
+) -> tuple[
+    SimulationResult,
+    dict[str, float],
+    dict[str, float],
+    dict[str, float],
+    float,
+]:
+    result = run_simulation(scenario, catalog=catalog)
+    outcome = outcome_vector(result, elixir_spent=cost)
+    delta = {
+        key: outcome.get(key, 0.0) - baseline_outcome.get(key, 0.0)
+        for key in outcome
+    }
+    terms = score_terms(delta, cost=cost, weights=weights)
+    return result, outcome, delta, terms, float(sum(terms.values()))
+
+
+def _macro_extra_terms(
+    *,
+    delta: Mapping[str, float],
+    cost: float,
+    remaining_elixir: float,
+    current_elapsed: float,
+    end_elapsed: float,
+    model: ElixirModel,
+    macro_settings: MacroSettings,
+) -> tuple[dict[str, float], float]:
+    """Score terms shared by macro plans and their same-horizon competitors.
+
+    ``resource_efficiency`` values dealt damage (enemy tower plus enemy unit
+    damage) per elixir spent. ``projected_waste`` is elixir that would
+    overflow the capacity cap between the last planned play and the end of
+    the macro horizon.
+    """
+    total_damage = delta.get("enemy_tower_damage", 0.0) + delta.get(
+        "enemy_unit_damage", 0.0
+    )
+    resource_efficiency = total_damage / max(1.0, cost)
+    _, projected_waste = model.advance(
+        remaining_elixir, current_elapsed, end_elapsed
+    )
+    extra = {
+        "resource_efficiency": (
+            resource_efficiency * macro_settings.weight_resource_efficiency
+        ),
+        "projected_waste": (
+            -projected_waste * macro_settings.weight_projected_waste
+        ),
+    }
+    return extra, projected_waste
+
+
+def _evaluate_macro_competitor(
+    *,
+    macro_base_scenario: Scenario,
+    macro_baseline_outcome: dict[str, float],
     evaluated: Sequence[_EvaluatedCandidate],
+    plans: Sequence[TacticalPlan],
     catalog: Catalog,
     settings: StrategySettings,
     weights: StrategyWeights,
-    economy: BattleEconomy | None,
-) -> list[MacroPlan]:
-    """Simulate extended multi-play sequences with elixir regeneration.
+    model: ElixirModel,
+    current_elixir: float,
+    elapsed: float,
+) -> dict[str, object]:
+    """Best single/two-card play re-simulated over the macro horizon.
 
-    Uses the battle economy tracker to project elixir availability at each
-    scheduled play time, applies reserve rules with emergency override,
-    and scores with resource-efficiency and projected-waste terms.
+    A macro plan has to beat this same-horizon competitor by
+    ``macro.override_margin`` (a fraction of the competitor's score) before
+    it is allowed to drive the choice. Without it, a 20s macro plan could
+    trivially outscore a 6s single-card evaluation and hijack obvious plays
+    such as an Ice Spirit at the bridge.
     """
     macro_settings = settings.macro
-    if (
-        not macro_settings.enabled
-        or macro_settings.max_plan_pairs < 1
-        or len(evaluated) < 2
-    ):
-        return []
 
-    # Get current elixir from economy tracker or fall back to screen reading.
-    if economy is not None and economy.in_battle:
-        current_elixir = economy.elixir_lower_bound
-        elapsed = economy.model_elapsed
-        timer_known = economy.timer_known
-    else:
-        current_elixir = float(state.elixir)
-        elapsed = game_data.seconds_since_start(state.timer)
-        timer_known = elapsed is not None
-
-    if elapsed is None:
-        elapsed = 0.0
-        timer_known = False
-
-    # Build list of affordable first plays (like two-card planning).
     def order(item: _EvaluatedCandidate) -> tuple[object, ...]:
         return (
             -item.record.score,
@@ -1197,16 +1962,225 @@ def _evaluate_macro_plans(
         hand_index = item.record.hand_index
         if hand_index is not None and hand_index not in best_per_hand:
             best_per_hand[hand_index] = item
+    singles = list(best_per_hand.values())
+    for item in ordered:
+        if len(singles) >= macro_settings.max_first_candidates:
+            break
+        if item not in singles:
+            singles.append(item)
+    singles = singles[: macro_settings.max_first_candidates]
 
-    firsts = list(best_per_hand.values())
-    firsts.sort(key=order)
+    best_single_score: float | None = None
+    best_single_label: str | None = None
+    for item in singles:
+        scenario = _add_card_to_scenario(
+            macro_base_scenario,
+            item.card,
+            item.info,
+            item.placement.point,
+            settings.own_level,
+            delay=0.0,
+            duration=macro_settings.horizon,
+        )
+        _, _, delta, terms, _ = _scenario_score(
+            scenario,
+            baseline_outcome=macro_baseline_outcome,
+            cost=item.cost,
+            catalog=catalog,
+            weights=weights,
+        )
+        extra, _ = _macro_extra_terms(
+            delta=delta,
+            cost=item.cost,
+            remaining_elixir=max(0.0, current_elixir - item.cost),
+            current_elapsed=elapsed,
+            end_elapsed=elapsed + macro_settings.horizon,
+            model=model,
+            macro_settings=macro_settings,
+        )
+        terms.update(extra)
+        score = float(sum(terms.values()))
+        if best_single_score is None or score > best_single_score:
+            best_single_score = score
+            best_single_label = item.record.label
 
-    # For each first play, try to build a sequence of follow-up plays.
-    plans: list[MacroPlan] = []
-    assumptions = [
-        "Macro planning uses economy tracker for elixir projections."
+    best_two_card_score: float | None = None
+    best_two_card_label: str | None = None
+    by_step: dict[
+        tuple[int | None, int | None, int | None], _EvaluatedCandidate
+    ] = {}
+    for item in evaluated:
+        record = item.record
+        by_step.setdefault(
+            (record.hand_index, record.tile_x, record.tile_y), item
+        )
+    pair_limit = max(0, min(len(plans), macro_settings.max_plan_pairs))
+    for plan in plans[:pair_limit]:
+        first = by_step.get(
+            (
+                plan.first_hand_index,
+                plan.first_tile_x,
+                plan.first_tile_y,
+            )
+        )
+        second = by_step.get(
+            (
+                plan.follow_up_hand_index,
+                plan.follow_up_tile_x,
+                plan.follow_up_tile_y,
+            )
+        )
+        if first is None or second is None:
+            continue
+        scenario = _add_card_to_scenario(
+            macro_base_scenario,
+            first.card,
+            first.info,
+            first.placement.point,
+            settings.own_level,
+            delay=0.0,
+            duration=macro_settings.horizon,
+        )
+        scenario = _add_card_to_scenario(
+            scenario,
+            second.card,
+            second.info,
+            second.placement.point,
+            settings.own_level,
+            delay=plan.follow_up_delay,
+            duration=macro_settings.horizon,
+        )
+        _, _, delta, terms, _ = _scenario_score(
+            scenario,
+            baseline_outcome=macro_baseline_outcome,
+            cost=plan.total_cost,
+            catalog=catalog,
+            weights=weights,
+        )
+        after_first = max(0.0, current_elixir - first.cost)
+        before_second, _ = model.advance(
+            after_first,
+            elapsed,
+            elapsed + max(0.0, plan.follow_up_delay),
+        )
+        extra, _ = _macro_extra_terms(
+            delta=delta,
+            cost=plan.total_cost,
+            remaining_elixir=max(0.0, before_second - second.cost),
+            current_elapsed=elapsed + max(0.0, plan.follow_up_delay),
+            end_elapsed=elapsed + macro_settings.horizon,
+            model=model,
+            macro_settings=macro_settings,
+        )
+        terms.update(extra)
+        score = float(sum(terms.values()))
+        if best_two_card_score is None or score > best_two_card_score:
+            best_two_card_score = score
+            best_two_card_label = plan.label
+
+    candidates = [
+        score
+        for score in (best_single_score, best_two_card_score)
+        if score is not None
     ]
-    limitations = []
+    competitor_best = max(candidates) if candidates else 0.0
+    required = (
+        competitor_best * (1.0 + macro_settings.override_margin)
+        if competitor_best > 0
+        else 0.0
+    )
+    return {
+        "horizon": macro_settings.horizon,
+        "override_margin": macro_settings.override_margin,
+        "baseline_ally_tower_damage": round(
+            macro_baseline_outcome["ally_tower_damage"], 4
+        ),
+        "baseline_enemy_tower_damage": round(
+            macro_baseline_outcome["enemy_tower_damage"], 4
+        ),
+        "best_single_score": (
+            None if best_single_score is None else round(best_single_score, 4)
+        ),
+        "best_single_label": best_single_label,
+        "best_two_card_score": (
+            None
+            if best_two_card_score is None
+            else round(best_two_card_score, 4)
+        ),
+        "best_two_card_label": best_two_card_label,
+        "best_competitor_score": round(competitor_best, 4),
+        "required_score": round(required, 4),
+        "chosen": False,
+    }
+
+
+def _evaluate_macro_plans(
+    *,
+    state: State,
+    base_scenario: Scenario,
+    baseline_outcome: dict[str, float],
+    evaluated: Sequence[_EvaluatedCandidate],
+    plans: Sequence[TacticalPlan],
+    catalog: Catalog,
+    settings: StrategySettings,
+    weights: StrategyWeights,
+    economy: BattleEconomy | None,
+) -> tuple[list[MacroPlan], dict[str, object]]:
+    """Simulate extended multi-play sequences with elixir regeneration.
+
+    Every plan is scored against a same-horizon do-nothing baseline and must
+    beat the best single/two-card play, re-simulated over the same horizon,
+    by ``macro.override_margin`` before it can drive the choice. Build-up
+    openers (a tank behind the king) wait until the tank has walked
+    ``macro.support_min_advance`` tiles and place their support behind the
+    tank's projected position along its path. Follow-up timing is searched
+    until the planned card is affordable under the reserve rule (unless the
+    emergency override is active).
+    """
+    macro_settings = settings.macro
+    if (
+        not macro_settings.enabled
+        or macro_settings.max_plan_pairs < 1
+        or len(evaluated) < 2
+    ):
+        return [], {}
+
+    # Get current elixir from economy tracker or fall back to screen reading.
+    if economy is not None and economy.in_battle:
+        current_elixir = float(economy.elixir_lower_bound)
+        elapsed = economy.model_elapsed
+        timer_known = economy.timer_known
+        model = economy.model
+    else:
+        current_elixir = float(state.elixir)
+        elapsed = game_data.seconds_since_start(state.timer)
+        timer_known = elapsed is not None
+        model = ElixirModel.from_game_data()
+
+    if elapsed is None:
+        elapsed = 0.0
+        timer_known = False
+
+    limitations: list[str] = []
+    assumptions = [
+        (
+            "Macro planning projects elixir from the economy tracker's model "
+            "and compares every plan against a same-horizon do-nothing "
+            "baseline."
+        ),
+        (
+            "A macro plan drives the choice only when its same-horizon score "
+            "beats the best re-simulated single/two-card play by "
+            f"macro.override_margin {macro_settings.override_margin:g} "
+            "(fraction of that competitor's score)."
+        ),
+        (
+            "Build-up support is projected behind the tank along its path and "
+            "is scheduled only after the tank has walked at least "
+            f"{macro_settings.support_min_advance:g} tiles; the projection "
+            "assumes the tank is not blocked, slowed or killed."
+        ),
+    ]
 
     if not timer_known:
         limitations.append(
@@ -1216,7 +2190,7 @@ def _evaluate_macro_plans(
     if economy is None or not economy.in_battle:
         limitations.append(
             "No economy tracker available; macro planning uses screen elixir "
-            "only and cannot project regeneration."
+            "only and cannot project observed regeneration."
         )
 
     # Determine emergency override: if opponent tower is low HP.
@@ -1243,16 +2217,88 @@ def _evaluate_macro_plans(
             "reserve elixir rule is suspended."
         )
 
-    # For each first play, try to extend with follow-ups.
+    # Same-horizon do-nothing baseline: a 20s plan must not be compared with
+    # a 6s (or 0.5s) base-horizon outcome.
+    macro_base_scenario = replace(
+        base_scenario, duration=macro_settings.horizon
+    )
+    macro_baseline_result = run_simulation(
+        macro_base_scenario, catalog=catalog
+    )
+    macro_baseline_outcome = outcome_vector(
+        macro_baseline_result, elixir_spent=0.0
+    )
+    for reason in macro_baseline_result.incomplete_reasons:
+        if reason not in limitations:
+            limitations.append(reason)
+
+    competitor_context = _evaluate_macro_competitor(
+        macro_base_scenario=macro_base_scenario,
+        macro_baseline_outcome=macro_baseline_outcome,
+        evaluated=evaluated,
+        plans=plans,
+        catalog=catalog,
+        settings=settings,
+        weights=weights,
+        model=model,
+        current_elixir=current_elixir,
+        elapsed=elapsed,
+    )
+    required_score = float(competitor_context["required_score"])
+
+    def order(item: _EvaluatedCandidate) -> tuple[object, ...]:
+        return (
+            -item.record.score,
+            item.record.label,
+            item.record.hand_index
+            if item.record.hand_index is not None
+            else -1,
+        )
+
+    ordered = sorted(evaluated, key=order)
+    best_per_hand: dict[int, _EvaluatedCandidate] = {}
+    for item in ordered:
+        hand_index = item.record.hand_index
+        if hand_index is not None and hand_index not in best_per_hand:
+            best_per_hand[hand_index] = item
+
+    firsts: list[_EvaluatedCandidate] = []
+    seen_firsts: set[tuple[int | None, int | None, int | None]] = set()
+
+    def add_first(item: _EvaluatedCandidate) -> None:
+        record = item.record
+        key = (record.hand_index, record.tile_x, record.tile_y)
+        if key in seen_firsts:
+            return
+        seen_firsts.add(key)
+        firsts.append(item)
+
+    for hand_index in sorted(best_per_hand):
+        add_first(best_per_hand[hand_index])
+    # Keep one build-up opener per hand even when another placement of the
+    # same hand/card has a better base-horizon score; the simulation over
+    # the macro horizon decides build-up versus bridge.
+    build_up_hands: set[int | None] = set()
+    for item in ordered:
+        hand_index = item.record.hand_index
+        if hand_index in build_up_hands:
+            continue
+        if item.placement.reason.startswith("tactical_tank_behind_king"):
+            build_up_hands.add(hand_index)
+            add_first(item)
+    firsts.sort(key=order)
+    firsts = firsts[: macro_settings.max_first_candidates]
+
+    macro_plans: list[MacroPlan] = []
     for first in firsts:
+        if len(macro_plans) >= macro_settings.max_plan_pairs:
+            break
         first_cost = first.cost
-        first_elixir = current_elixir
-        if first_elixir + 1e-9 < first_cost:
+        if current_elixir + 1e-9 < first_cost:
             continue
 
-        # First play at delay 0.
         scenario = _add_card_to_scenario(
-            base_scenario,
+            macro_base_scenario,
             first.card,
             first.info,
             first.placement.point,
@@ -1260,8 +2306,6 @@ def _evaluate_macro_plans(
             delay=0.0,
             duration=macro_settings.horizon,
         )
-
-        # Track the sequence.
         steps = [
             {
                 "hand_index": first.record.hand_index,
@@ -1274,134 +2318,141 @@ def _evaluate_macro_plans(
             }
         ]
         total_cost = first_cost
-        current_elixir_after_first = first_elixir - first_cost
+        remaining_elixir = current_elixir - first_cost
         current_elapsed = elapsed
-        # Hand indices already committed to the sequence, so a follow-up is
-        # never played from the same physical hand slot twice.
         used_hand_indices: set[int] = set()
         if first.record.hand_index is not None:
             used_hand_indices.add(first.record.hand_index)
+        build_up = (
+            _tank_build_up_speed(first, catalog, settings)
+            if first.placement.reason.startswith("tactical_tank_behind_king")
+            else None
+        )
 
-        # Try to add follow-up plays up to max_plan_depth.
         for _depth in range(1, macro_settings.max_plan_depth):
-            # Wait for follow_up_delay to let elixir regenerate.
-            follow_up_delay = settings.follow_up_delay
-            next_elapsed = current_elapsed + follow_up_delay
-
-            # Project elixir at next play time.
-            if economy is not None and economy.in_battle:
-                # Use economy model to project elixir with regeneration.
-                model = economy.model
-                projected_elixir, _ = model.advance(
-                    current_elixir_after_first, current_elapsed, next_elapsed
-                )
-            else:
-                # Fall back to game_data phase rates.
-                projected_elixir = current_elixir_after_first
-                # Simple phase-based regeneration (approximate).
-                for phase_start, phase_end, rate in (
-                    (0.0, 120.0, 2.8),
-                    (120.0, 240.0, 1.4),
-                    (240.0, 300.0, 0.9333333333333333),
-                ):
-                    if next_elapsed <= phase_start:
-                        continue
-                    gain_start = max(current_elapsed, phase_start)
-                    gain_end = min(next_elapsed, phase_end)
-                    if gain_end > gain_start:
-                        projected_elixir += (gain_end - gain_start) / rate
-                projected_elixir = min(projected_elixir, 10.0)
-
-            # Apply reserve rule (unless emergency override).
-            available_elixir = projected_elixir
-            if not emergency:
-                available_elixir = max(
-                    0.0, projected_elixir - macro_settings.reserve_elixir
+            remaining_horizon = macro_settings.horizon - (
+                current_elapsed - elapsed
+            )
+            if remaining_horizon <= 1e-9:
+                break
+            base_delay = settings.follow_up_delay
+            if build_up is not None and len(steps) == 1:
+                tank_speed, tank_deploy = build_up
+                base_delay = max(
+                    base_delay,
+                    tank_deploy
+                    + macro_settings.support_min_advance
+                    / max(tank_speed, 1e-9),
                 )
 
-            # Find best affordable follow-up from remaining hand.
-            best_follow_up: _EvaluatedCandidate | None = None
+            chosen: _EvaluatedCandidate | None = None
+            chosen_delay = 0.0
+            chosen_projected_elixir = remaining_elixir
             for candidate in ordered:
-                if candidate.record.hand_index in used_hand_indices:
+                hand_index = candidate.record.hand_index
+                if hand_index in used_hand_indices:
                     continue
-                if candidate.cost <= available_elixir + 1e-9:
-                    best_follow_up = candidate
-                    break
-
-            if best_follow_up is None:
+                reserve = 0.0 if emergency else macro_settings.reserve_elixir
+                target = candidate.cost + reserve
+                wait = model.time_until(
+                    remaining_elixir,
+                    target,
+                    current_elapsed,
+                    horizon=remaining_horizon,
+                )
+                if wait is None:
+                    continue
+                delay = max(base_delay, wait)
+                if delay >= remaining_horizon - 1e-9:
+                    continue
+                next_elapsed = current_elapsed + delay
+                projected_elixir, _ = model.advance(
+                    remaining_elixir, current_elapsed, next_elapsed
+                )
+                if projected_elixir + 1e-9 < target:
+                    continue
+                chosen = candidate
+                chosen_delay = delay
+                chosen_projected_elixir = projected_elixir
+                break
+            if chosen is None:
                 break
 
-            # Add follow-up to sequence.
+            placement = chosen.placement
+            if (
+                build_up is not None
+                and len(steps) == 1
+                and chosen.info.spell is None
+            ):
+                tank_speed, tank_deploy = build_up
+                support = _support_behind_tank_placement(
+                    state,
+                    support_card=chosen.card,
+                    tank_card_name=first.card.name,
+                    tank_start=first.placement.point,
+                    tank_speed=tank_speed,
+                    tank_deploy=tank_deploy,
+                    relative_delay=chosen_delay,
+                    settings=settings,
+                )
+                if support is not None:
+                    placement = support
+
+            next_elapsed = current_elapsed + chosen_delay
             scenario = _add_card_to_scenario(
                 scenario,
-                best_follow_up.card,
-                best_follow_up.info,
-                best_follow_up.placement.point,
+                chosen.card,
+                chosen.info,
+                placement.point,
                 settings.own_level,
-                delay=next_elapsed - elapsed,
+                delay=chosen_delay,
                 duration=macro_settings.horizon,
             )
-
             steps.append(
                 {
-                    "hand_index": best_follow_up.record.hand_index,
-                    "card_key": best_follow_up.card.name,
-                    "tile_x": best_follow_up.placement.tile_x,
-                    "tile_y": best_follow_up.placement.tile_y,
-                    "cost": best_follow_up.cost,
+                    "hand_index": chosen.record.hand_index,
+                    "card_key": chosen.card.name,
+                    "tile_x": placement.tile_x,
+                    "tile_y": placement.tile_y,
+                    "cost": chosen.cost,
                     "delay": next_elapsed - elapsed,
-                    "placement_reason": best_follow_up.placement.reason,
+                    "placement_reason": placement.reason,
                 }
             )
-            total_cost += best_follow_up.cost
-            if best_follow_up.record.hand_index is not None:
-                used_hand_indices.add(best_follow_up.record.hand_index)
-            current_elixir_after_first = projected_elixir - best_follow_up.cost
+            total_cost += chosen.cost
+            if chosen.record.hand_index is not None:
+                used_hand_indices.add(chosen.record.hand_index)
+            remaining_elixir = chosen_projected_elixir - chosen.cost
             current_elapsed = next_elapsed
-
             if len(steps) >= macro_settings.max_plan_depth:
                 break
 
         if len(steps) < 2:
             continue
 
-        # Simulate the full sequence.
-        result = run_simulation(scenario, catalog=catalog)
-        outcome = outcome_vector(result, elixir_spent=total_cost)
-        delta = {
-            key: outcome.get(key, 0.0) - baseline_outcome.get(key, 0.0)
-            for key in outcome
-        }
-
-        # Score with macro weights.
-        terms = score_terms(delta, cost=total_cost, weights=weights)
-
-        # Add resource efficiency: damage per elixir spent.
+        result, outcome, delta, terms, score = _scenario_score(
+            scenario,
+            baseline_outcome=macro_baseline_outcome,
+            cost=total_cost,
+            catalog=catalog,
+            weights=weights,
+        )
+        extra, projected_waste = _macro_extra_terms(
+            delta=delta,
+            cost=total_cost,
+            remaining_elixir=remaining_elixir,
+            current_elapsed=current_elapsed,
+            end_elapsed=elapsed + macro_settings.horizon,
+            model=model,
+            macro_settings=macro_settings,
+        )
+        terms.update(extra)
         total_damage = delta.get("enemy_tower_damage", 0.0) + delta.get(
             "enemy_unit_damage", 0.0
         )
         resource_efficiency = total_damage / max(1.0, total_cost)
-        terms["resource_efficiency"] = (
-            resource_efficiency * macro_settings.weight_resource_efficiency
-        )
+        score = float(sum(terms.values()))
 
-        # Add projected waste penalty: elixir that will cap out.
-        final_elixir = current_elixir_after_first
-        if economy is not None and economy.in_battle:
-            model = economy.model
-            # Project waste over the macro horizon.
-            _, projected_waste = model.advance(
-                final_elixir, current_elapsed, elapsed + macro_settings.horizon
-            )
-        else:
-            projected_waste = 0.0
-        terms["projected_waste"] = (
-            -projected_waste * macro_settings.weight_projected_waste
-        )
-
-        score = sum(terms.values())
-
-        # Determine plan kind based on first placement reason.
         reason = first.placement.reason
         if reason.startswith("tactical_tank_behind_king"):
             kind = "tank_build_up"
@@ -1414,6 +2465,11 @@ def _evaluate_macro_plans(
         else:
             kind = "macro_plan"
 
+        plan_limitations = list(limitations)
+        for item_reason in result.incomplete_reasons:
+            if item_reason not in plan_limitations:
+                plan_limitations.append(item_reason)
+
         label_parts = [
             f"{step['card_key']} at ({step['tile_x']}, {step['tile_y']})"
             for step in steps
@@ -1423,9 +2479,26 @@ def _evaluate_macro_plans(
         explanation = [
             (
                 f"Macro plan with {len(steps)} plays over "
-                f"{steps[-1]['delay']:.1f}s (macro horizon {macro_settings.horizon:.1f}s)."
+                f"{steps[-1]['delay']:.1f}s (macro horizon "
+                f"{macro_settings.horizon:.1f}s, kind {kind})."
+            ),
+            (
+                "Same-horizon competitor: best single/two-card play "
+                f"{float(competitor_context['best_competitor_score']):+.2f}; "
+                f"required with margin "
+                f"{macro_settings.override_margin:g} is "
+                f"{required_score:+.2f}; this plan scored {score:+.2f}."
             ),
         ]
+        if build_up is not None and len(steps) >= 2:
+            explanation.append(
+                "Build-up: tank opener "
+                f"{first.card.name} at "
+                f"({first.placement.tile_x}, {first.placement.tile_y}); "
+                "support placed behind the tank's projected position after "
+                "it has walked at least "
+                f"{macro_settings.support_min_advance:g} tiles."
+            )
         if emergency:
             explanation.append(
                 "Emergency override: reserve elixir rule suspended."
@@ -1439,7 +2512,7 @@ def _evaluate_macro_plans(
                 f"Projected capacity waste: {projected_waste:.1f} elixir."
             )
 
-        plans.append(
+        macro_plans.append(
             MacroPlan(
                 label=label,
                 kind=kind,
@@ -1451,16 +2524,24 @@ def _evaluate_macro_plans(
                 simulation=SimulationSummary.of(result),
                 terms=terms,
                 assumptions=tuple(assumptions),
-                limitations=tuple(limitations),
+                limitations=tuple(plan_limitations),
                 explanation=tuple(explanation),
-                reserve_elixir=macro_settings.reserve_elixir
-                if not emergency
-                else 0.0,
+                reserve_elixir=(
+                    macro_settings.reserve_elixir if not emergency else 0.0
+                ),
                 emergency_override=emergency,
             )
         )
 
-    return sorted(plans, key=lambda plan: (-plan.score, plan.label))
+    macro_plans.sort(key=lambda plan: (-plan.score, plan.label))
+    competitor_context["plan_count"] = len(macro_plans)
+    competitor_context["best_macro_score"] = (
+        round(macro_plans[0].score, 4) if macro_plans else None
+    )
+    competitor_context["macro_qualifies"] = bool(
+        macro_plans and macro_plans[0].score > required_score + 1e-9
+    )
+    return macro_plans, competitor_context
 
 
 class StrategyEngine:
@@ -1485,17 +2566,18 @@ class StrategyEngine:
             state, settings, catalog
         )
         limitations_list = list(limitations)
-        if settings.tactical:
+        if settings.tactical or settings.defense.enabled:
             assessment = assess_tactics(
                 state,
                 catalog=catalog,
                 settings=settings.tactics,
                 opponent_level=settings.opponent_level,
             )
-            assumptions.extend(assessment.assumptions)
-            for reason in assessment.limitations:
-                if reason not in limitations_list:
-                    limitations_list.append(reason)
+            if settings.tactical:
+                assumptions.extend(assessment.assumptions)
+                for reason in assessment.limitations:
+                    if reason not in limitations_list:
+                        limitations_list.append(reason)
         else:
             assessment = TacticalAssessment(
                 situation="neutral",
@@ -1535,6 +2617,74 @@ class StrategyEngine:
                 f"Doing nothing is the baseline: score 0.0, ally tower damage {baseline_outcome['ally_tower_damage']} and enemy tower damage {baseline_outcome['enemy_tower_damage']} over {baseline_result.duration:.1f}s.",
             ),
         )
+        (
+            defense_result,
+            defense_choice,
+            defense_record,
+            defense_assumptions,
+            defense_limitations,
+        ) = _evaluate_defense(
+            state,
+            assessment,
+            base_scenario,
+            baseline_outcome,
+            catalog,
+            settings,
+            weights,
+        )
+        for reason in defense_assumptions:
+            if reason not in assumptions:
+                assumptions.append(reason)
+        for reason in defense_limitations:
+            if reason not in limitations_list:
+                limitations_list.append(reason)
+        if defense_record is not None:
+            assert defense_choice is not None
+            defense_record = replace(
+                defense_record,
+                assumptions=tuple(
+                    dict.fromkeys((*defense_record.assumptions, *assumptions))
+                ),
+                limitations=tuple(
+                    dict.fromkeys(
+                        (*defense_record.limitations, *limitations_list)
+                    )
+                ),
+            )
+            defense_explanation = [
+                f"Defense-first: {defense_result['reason']}",
+                (
+                    f"Chose defensive play {defense_record.label} "
+                    f"(standard-horizon score {defense_record.score:+.2f}; "
+                    "defense prevented "
+                    f"{defense_result['prevented_damage']:.1f} tower HP "
+                    f"over {defense_result['horizon']:.1f}s for "
+                    f"{defense_result['cost']:g} elixir)."
+                ),
+                *defense_record.explanation,
+            ]
+            if limitations_list:
+                defense_explanation.append(
+                    "Calculation limitations: "
+                    + "; ".join(limitations_list[:5])
+                    + (" ..." if len(limitations_list) > 5 else "")
+                )
+            return DecisionRecord(
+                chosen=defense_record,
+                no_op=no_op,
+                candidates=(defense_record,),
+                horizon=settings.horizon,
+                dt=settings.dt,
+                elixir=state.elixir,
+                weights=weights.as_dict(),
+                assumptions=tuple(dict.fromkeys(assumptions)),
+                limitations=tuple(limitations_list),
+                explanation=tuple(defense_explanation),
+                settings=settings.to_dict(),
+                tactics=assessment.to_dict() if settings.tactical else {},
+                decision_basis="defense",
+                defense=defense_result,
+            )
         evaluated: list[_EvaluatedCandidate] = []
         points = _candidate_points(state)
         left_dead = state.towers.left_enemy_princess.hp == 0
@@ -1697,19 +2847,21 @@ class StrategyEngine:
         best_plan = plans[0] if plans and plans[0].score > 1e-9 else None
 
         # Macro planning (extended multi-play sequences with elixir regeneration).
-        macro_plans = _evaluate_macro_plans(
+        macro_plans, macro_context = _evaluate_macro_plans(
             state=state,
             base_scenario=base_scenario,
             baseline_outcome=baseline_outcome,
             evaluated=evaluated,
+            plans=plans,
             catalog=catalog,
             settings=settings,
             weights=weights,
             economy=economy,
         )
+        macro_qualifies = bool(macro_context.get("macro_qualifies"))
         best_macro_plan = (
             macro_plans[0]
-            if macro_plans and macro_plans[0].score > 1e-9
+            if macro_qualifies and macro_plans and macro_plans[0].score > 1e-9
             else None
         )
         for reason in best_macro_plan.limitations if best_macro_plan else ():
@@ -1719,30 +2871,11 @@ class StrategyEngine:
         chosen: CandidateRecord | None = None
         chosen_plan: TacticalPlan | None = None
         chosen_macro_plan: MacroPlan | None = None
-        # A plan is only allowed to drive the choice when no single card
-        # already pays for itself. This keeps a clear single play intact
-        # and uses planning for genuine combinations (for example a pull
-        # whose value only appears once the damage dealer follows up).
-        # Macro plans are considered after two-card plans.
-        if best_single is not None:
-            chosen = best_single
-        elif best_plan is not None:
-            chosen = next(
-                (
-                    item.record
-                    for item in evaluated
-                    if item.record.hand_index == best_plan.first_hand_index
-                    and item.record.tile_x == best_plan.first_tile_x
-                    and item.record.tile_y == best_plan.first_tile_y
-                ),
-                None,
-            )
-            if chosen is not None:
-                chosen_plan = best_plan
-                for reason in best_plan.limitations:
-                    if reason not in limitations_list:
-                        limitations_list.append(reason)
-        elif best_macro_plan is not None:
+        # A macro plan drives the choice only when it beats the same-horizon
+        # best single/two-card play by macro.override_margin. Otherwise a
+        # positive single card wins, and two-card planning is used when no
+        # single card pays for itself.
+        if best_macro_plan is not None:
             chosen = next(
                 (
                     item.record
@@ -1761,10 +2894,64 @@ class StrategyEngine:
                 for reason in best_macro_plan.limitations:
                     if reason not in limitations_list:
                         limitations_list.append(reason)
+                macro_context["chosen"] = True
+        elif best_single is not None:
+            chosen = best_single
+        elif best_plan is not None:
+            chosen = next(
+                (
+                    item.record
+                    for item in evaluated
+                    if item.record.hand_index == best_plan.first_hand_index
+                    and item.record.tile_x == best_plan.first_tile_x
+                    and item.record.tile_y == best_plan.first_tile_y
+                ),
+                None,
+            )
+            if chosen is not None:
+                chosen_plan = best_plan
+                for reason in best_plan.limitations:
+                    if reason not in limitations_list:
+                        limitations_list.append(reason)
 
         explanation: list[str] = [
             f"Compared {len(ranked)} candidate placements against doing nothing over {settings.horizon:.1f}s ({baseline_result.duration:.1f}s simulated, {baseline_result.ticks} ticks)."
         ]
+        if macro_context:
+            best_macro_score = macro_context.get("best_macro_score")
+            macro_score_text = (
+                "none"
+                if best_macro_score is None
+                else f"{float(best_macro_score):+.2f}"
+            )
+            best_single_part = (
+                "none"
+                if macro_context.get("best_single_score") is None
+                else f"{float(macro_context['best_single_score']):+.2f} "
+                f"({macro_context.get('best_single_label')})"
+            )
+            best_two_part = (
+                "none"
+                if macro_context.get("best_two_card_score") is None
+                else f"{float(macro_context['best_two_card_score']):+.2f} "
+                f"({macro_context.get('best_two_card_label')})"
+            )
+            explanation.append(
+                f"Same-horizon macro check over "
+                f"{float(macro_context['horizon']):.1f}s: best single "
+                f"{best_single_part}, best two-card {best_two_part}; best "
+                f"macro plan {macro_score_text} must beat "
+                f"{float(macro_context['required_score']):+.2f} "
+                f"(competitor "
+                f"{float(macro_context['best_competitor_score']):+.2f} plus "
+                f"{float(macro_context['override_margin']):g} margin) to "
+                f"drive the choice"
+                + (
+                    " -> qualifies."
+                    if macro_qualifies
+                    else " -> not selected."
+                )
+            )
         if chosen_plan is not None:
             assert chosen is not None
             explanation.append(
@@ -1833,6 +3020,13 @@ class StrategyEngine:
                 f"{push_text}, {len(assessment.clusters)} spell "
                 "cluster(s)."
             )
+        if defense_result.get("action") in (
+            "accept_chip",
+            "no_effective_defense",
+        ):
+            explanation.append(
+                f"Defense check: {defense_result.get('reason')}"
+            )
         if limitations_list:
             explanation.append(
                 "Calculation limitations: "
@@ -1866,6 +3060,8 @@ class StrategyEngine:
             decision_basis=decision_basis,
             chosen_macro_plan=chosen_macro_plan,
             macro_plans=tuple(macro_plans),
+            macro_competitor=macro_context,
+            defense=defense_result,
         )
 
 

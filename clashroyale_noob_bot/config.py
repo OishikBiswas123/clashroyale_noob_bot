@@ -127,6 +127,23 @@ class MacroSettingsConfig(_Section):
     )
     weight_resource_efficiency: float = Field(ge=0, allow_inf_nan=False)
     weight_projected_waste: float = Field(ge=0, allow_inf_nan=False)
+    override_margin: float = Field(ge=0, allow_inf_nan=False)
+    max_first_candidates: int = Field(ge=1)
+    support_min_advance: float = Field(ge=0, allow_inf_nan=False)
+    commitment_timeout: float = Field(gt=0, allow_inf_nan=False)
+
+
+class DefenseSettingsConfig(_Section):
+    """Defense-first gate thresholds (heuristic assumptions)."""
+
+    enabled: bool
+    horizon: float = Field(gt=0, allow_inf_nan=False)
+    min_damage_per_elixir: float = Field(ge=0, allow_inf_nan=False)
+    elixir_value_hp: float = Field(gt=0, allow_inf_nan=False)
+    critical_tower_fraction: float = Field(ge=0, le=1, allow_inf_nan=False)
+    low_tower_fraction: float = Field(ge=0, le=1, allow_inf_nan=False)
+    urgent_threshold_factor: float = Field(ge=0, le=1, allow_inf_nan=False)
+    max_candidates_per_card: int = Field(ge=1)
 
 
 class TacticalSettingsConfig(_Section):
@@ -159,6 +176,7 @@ class IntelligenceConfig(_Section):
     follow_up_delay: float = Field(ge=0, allow_inf_nan=False)
     max_plan_pairs: int = Field(ge=0)
     macro: MacroSettingsConfig
+    defense: DefenseSettingsConfig
     tactics: TacticalSettingsConfig
 
 

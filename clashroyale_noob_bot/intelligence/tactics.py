@@ -244,6 +244,8 @@ class EnemyThreat:
     eta_to_tower: float | None
     estimated_tower_damage: float | None
     missing_fields: tuple[str, ...]
+    one_shot: bool = False
+    single_hit_damage: float | None = None
 
     @property
     def is_tank(self) -> bool:
@@ -287,6 +289,8 @@ class EnemyThreat:
                 if self.estimated_tower_damage is None
                 else round(self.estimated_tower_damage, 3)
             ),
+            "one_shot": self.one_shot,
+            "single_hit_damage": self.single_hit_damage,
             "missing_fields": list(self.missing_fields),
         }
 
@@ -464,9 +468,15 @@ def _estimated_tower_damage(
     first_hit = stats.first_hit if stats.first_hit is not None else 0.0
     if window < first_hit - 1e-9:
         return 0.0
-    hits = math.floor((window - first_hit) / stats.hit_speed + 1e-9)
-    hits += 1
-    raw = hits * stats.damage
+    if stats.one_shot:
+        # A single-use spirit (or similar one-shot unit) attacks exactly
+        # once and is then removed; repeated hits over the window would
+        # overstate its tower pressure.
+        raw = float(stats.damage)
+    else:
+        hits = math.floor((window - first_hit) / stats.hit_speed + 1e-9)
+        hits += 1
+        raw = hits * stats.damage
     tower = getattr(state.towers, target_tower)
     if math.isfinite(tower.hp):
         return min(raw, max(0.0, float(tower.hp)))
@@ -543,6 +553,12 @@ def _build_threat(
         eta_to_tower=eta,
         estimated_tower_damage=estimated_damage,
         missing_fields=stats.missing_fields,
+        one_shot=stats.one_shot,
+        single_hit_damage=(
+            float(stats.damage)
+            if stats.one_shot and stats.damage is not None
+            else None
+        ),
     )
 
 
@@ -1220,10 +1236,19 @@ def defensive_placements_for_card(
                         settings=tactical,
                     )
                 )
-    proposals.extend(_defensive_line_candidates(assessment, legal=legal))
+    # Reserve room for the guaranteed fallback line tiles so a long list of
+    # tactical intercepts cannot crowd them out when the budget is tight.
+    line = [
+        placement
+        for placement in _defensive_line_candidates(assessment, legal=legal)
+        if (placement.tile_x, placement.tile_y) in legal
+    ]
+    reserved = min(len(line), max_placements)
+    primary_budget = max(0, max_placements - reserved)
+    ordered = [*proposals[:primary_budget], *line, *proposals[primary_budget:]]
     seen: set[tuple[int, int]] = set()
     result: list[PlacementCandidate] = []
-    for placement in proposals:
+    for placement in ordered:
         tile = (placement.tile_x, placement.tile_y)
         if tile not in legal or tile in seen:
             continue

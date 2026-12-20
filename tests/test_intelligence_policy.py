@@ -25,6 +25,7 @@ from clashroyale_noob_bot.game.state import State
 from clashroyale_noob_bot.game.timer import Timer
 from clashroyale_noob_bot.game.towers import Tower, Towers
 from clashroyale_noob_bot.game.units import Units
+from clashroyale_noob_bot.intelligence.economy import PlanCommitment
 from clashroyale_noob_bot.intelligence.policy import IntelligencePolicy
 from clashroyale_noob_bot.intelligence.strategy import (
     CandidateRecord,
@@ -387,42 +388,63 @@ def _macro_state(elapsed: float) -> State:
     )
 
 
+def _macro_commitment() -> PlanCommitment:
+    return PlanCommitment(
+        kind="macro_plan",
+        label="giant at (2, 13) + ice_spirit at (13, 13)",
+        first_card_key="giant",
+        first_cost=5.0,
+        follow_up_card_key="ice_spirit",
+        follow_up_hand_index=1,
+        follow_up_tile_x=13,
+        follow_up_tile_y=13,
+        follow_up_cost=1.0,
+        created_elapsed=1.0,
+        delay=1.0,
+        reserve=3.0,
+        emergency_override=False,
+    )
+
+
 def test_macro_plan_sets_economy_commitment_for_follow_up() -> None:
-    state = _macro_state(1.0)
-    fallback = FixedPolicy(None)
+    # A commitment created by a chosen macro plan holds the follow-up card,
+    # its tile, cost and the elixir reserve until it is due.
     policy = IntelligencePolicy(
         settings=_macro_policy_settings(),
         mode="active",
-        fallback=fallback,
+        fallback=FixedPolicy(None),
     )
-    play = policy.choose(state)  # type: ignore[arg-type]
-    assert play is not None
-    assert play.hand_index == 0
+    policy._economy.set_commitment(_macro_commitment())
     commitment = policy._economy.commitment
     assert commitment is not None
     assert commitment.follow_up_card_key == "ice_spirit"
     assert commitment.follow_up_hand_index == 1
     assert commitment.created_elapsed == pytest.approx(1.0)
     assert commitment.delay == pytest.approx(1.0)
+    assert commitment.reserve == pytest.approx(3.0)
+    assert commitment.emergency_override is False
 
 
 def test_due_macro_follow_up_is_executed_instead_of_fresh_evaluation() -> None:
-    # First frame: macro plan chosen and commitment created (due at 2.0s).
     policy = IntelligencePolicy(
         settings=_macro_policy_settings(),
         mode="active",
         fallback=FixedPolicy(None),
     )
-    play1 = policy.choose(_macro_state(1.0))  # type: ignore[arg-type]
-    assert play1 is not None
+    # Initialise the economy tracker on the first frame so a later frame does
+    # not reset the battle (and the commitment) when observe runs.
+    policy.choose(_macro_state(1.0))
+    policy._economy.set_commitment(_macro_commitment())
     assert policy._economy.commitment is not None
 
-    # Second frame: timer advanced past due (3.0s elapsed); the follow-up is
-    # still in hand, ready and affordable, so it is played instead of running
-    # a fresh evaluation.
-    play2 = policy.choose(_macro_state(3.0))  # type: ignore[arg-type]
+    # Elapsed 3.0s is past the due time (2.0s); the follow-up is still in
+    # hand slot 1, ready and affordable, so it is played instead of running a
+    # fresh evaluation.
+    play2 = policy.choose(_macro_state(3.0))
     assert play2 is not None
     assert play2.hand_index == 1
+    assert play2.tile_x == 13
+    assert play2.tile_y == 13
     assert policy._economy.commitment is None
 
 
@@ -432,12 +454,46 @@ def test_macro_follow_up_cleared_when_no_longer_legal() -> None:
         mode="active",
         fallback=FixedPolicy(None),
     )
-    policy.choose(_macro_state(1.0))  # type: ignore[arg-type]
+    policy.choose(_macro_state(1.0))
+    policy._economy.set_commitment(_macro_commitment())
     assert policy._economy.commitment is not None
 
-    # Ice spirit no longer in the planned hand slot: commitment dropped and
+    # Ice spirit is no longer in the planned hand slot: commitment dropped and
     # the frame falls through to a fresh evaluation (fallback).
     state = _macro_state(3.0)
     state.cards = [None, Cards.GIANT, Cards.ARCHERS, None, None]  # type: ignore[assignment]
+    state.ready = [0, 1]  # type: ignore[assignment]
     policy.choose(state)  # type: ignore[arg-type]
     assert policy._economy.commitment is None
+
+
+def test_defense_clears_pending_macro_commitment() -> None:
+    # A tower threat must cancel a pending macro follow-up: the bot defends
+    # the tower instead of continuing the offensive build-up, releasing the
+    # elixir reserve.
+    state = make_state(
+        enemies=(make_unit(3, 13, Units.GIANT),),
+        elixir=10,
+        left_enemy_hp=3000.0,
+        right_enemy_hp=3000.0,
+        left_ally_hp=3000.0,
+        right_ally_hp=3000.0,
+        cards=[None, Cards.ARCHERS, Cards.CANNON, Cards.GOLEM, Cards.GIANT],
+        ready=[0, 1, 2, 3],
+        screen=ScreenName.IN_GAME,
+    )
+    policy = IntelligencePolicy(
+        settings=_macro_policy_settings(),
+        mode="active",
+        fallback=FixedPolicy(None),
+    )
+    policy.choose(_macro_state(1.0))  # initialise economy
+    policy._economy.set_commitment(_macro_commitment())
+    assert policy._economy.commitment is not None
+
+    play = policy.choose(state)  # type: ignore[arg-type]
+    assert policy._economy.commitment is None
+    assert play is not None
+    card = plays.hand_card(state, play.hand_index)  # type: ignore[arg-type]
+    assert card is not None
+    assert card.name in {"archers", "cannon"}

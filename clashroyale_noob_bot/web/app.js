@@ -553,6 +553,26 @@ function renderIntelligenceDecision(snapshot) {
     const clusters = Array.isArray(tactics.spell_clusters) ? tactics.spell_clusters.length : 0;
     lines.push(`Tactical assessment: ${tactics.situation} — ${threats} resolved threat(s), ${pushes} push(es), ${clusters} spell cluster(s).`);
   }
+  const defense = decision.defense ?? {};
+  if (defense.enabled) {
+    lines.push(
+      `Defense-first gate: ${defense.action} — ${defense.reason ?? ""} (lookahead ${Number(defense.horizon ?? 0).toFixed(1)}s, threshold ${Number(defense.effective_threshold_damage_per_elixir ?? 0).toFixed(0)} HP/elixir).`
+    );
+    if (defense.urgent && Array.isArray(defense.urgent_reasons)) {
+      lines.push(`Urgent reasons: ${defense.urgent_reasons.join(", ")}.`);
+    }
+    if (defense.best) {
+      const b = defense.best;
+      lines.push(
+        `Best defense: ${pretty(b.card_key)} at (${b.tile_x}, ${b.tile_y}) — prevents ${Number(b.prevented_damage ?? 0).toFixed(0)} tower HP (${Number(b.prevented_per_elixir ?? 0).toFixed(1)} HP/elixir, net ${Number(b.net_hp_value ?? 0).toFixed(0)}) for ${b.cost} elixir.`
+      );
+    }
+    if (defense.accepted_damage != null) {
+      lines.push(
+        `Chip: ${Number(defense.accepted_damage).toFixed(0)} HP accepted; baseline ${Number(defense.baseline_ally_tower_damage ?? 0).toFixed(0)} HP over ${Number(defense.horizon ?? 0).toFixed(1)}s (${defense.evaluated_candidates} placements tested).`
+      );
+    }
+  }
   const plans = Array.isArray(decision.plans) ? decision.plans : [];
   if (plans.length) {
     const best = plans[0];

@@ -15,6 +15,8 @@ from clashroyale_noob_bot.intelligence.arena import (
 )
 from clashroyale_noob_bot.intelligence.catalog import default_catalog
 from clashroyale_noob_bot.intelligence.strategy import (
+    DefenseSettings,
+    MacroSettings,
     StrategyEngine,
     StrategySettings,
     StrategyWeights,
@@ -381,6 +383,7 @@ def test_strategy_merges_tactical_candidates_and_simulates_pairs() -> None:
         tactical=True,
         planning=True,
         max_plan_pairs=12,
+        defense=DefenseSettings(enabled=False),
     )
     engine = StrategyEngine(settings=settings)
     decision = engine.evaluate(state)  # type: ignore[arg-type]
@@ -453,6 +456,7 @@ def test_plan_drives_choice_when_no_single_candidate_is_positive() -> None:
             ally_unit_damage=0.0,
             elixir_spent=2.0,
         ),
+        defense=DefenseSettings(enabled=False),
     )
     decision = StrategyEngine(settings=settings).evaluate(state)  # type: ignore[arg-type]
     assert decision.candidates
@@ -490,6 +494,7 @@ def test_plans_respect_affordable_total_elixir() -> None:
         tactical=True,
         planning=True,
         max_plan_pairs=12,
+        defense=DefenseSettings(enabled=False),
     )
     decision = StrategyEngine(settings=settings).evaluate(state)  # type: ignore[arg-type]
     assert decision.plans
@@ -663,3 +668,81 @@ def test_defensive_placements_single_target_spell_and_air_restriction() -> (
         "(air)" in item.reason and item.reason.startswith("tactical_intercept")
         for item in archer_placements
     )
+
+
+def _defense_settings() -> DefenseSettings:
+    return DefenseSettings(enabled=True)
+
+
+def _defense_engine() -> StrategyEngine:
+    return StrategyEngine(
+        settings=StrategySettings(
+            horizon=1.0,
+            dt=0.1,
+            tactical=True,
+            planning=False,
+            defense=_defense_settings(),
+            macro=MacroSettings(enabled=False),
+        )
+    )
+
+
+def test_defense_defends_urgent_tank_push() -> None:
+    # A tank heading for a princess tower is urgent: the gate picks a
+    # defensive intercept and does not play offense.
+    state = _combat_state(
+        enemies=(_unit(Units.GIANT, 3, 13),),
+        hand=(None, Cards.ARCHERS, Cards.CANNON, Cards.GOLEM, Cards.GIANT),
+    )
+    decision = _defense_engine().evaluate(state)
+    assert decision.defense["action"] == "defend"
+    assert decision.defense["urgent"] is True
+    assert "tank:giant" in decision.defense["urgent_reasons"]
+    assert decision.decision_basis == "defense"
+    assert decision.chosen is not None
+    assert decision.chosen.card_key in {"archers", "cannon"}
+    assert decision.defense["best"] is not None
+    assert decision.defense["best"]["prevented_damage"] > 0
+
+
+def test_defense_lethal_damage_is_urgent() -> None:
+    # A Mini P.E.K.K.A that would deal lethal tower damage is urgent.
+    state = _combat_state(
+        enemies=(_unit(Units.MINIPEKKA, 12, 13),),
+        hand=(None, Cards.ARCHERS, Cards.CANNON, Cards.GOLEM, Cards.GIANT),
+    )
+    decision = _defense_engine().evaluate(state)
+    assert decision.defense["action"] == "defend"
+    assert decision.defense["urgent"] is True
+    assert any(
+        "lethal_damage" in reason
+        for reason in decision.defense["urgent_reasons"]
+    )
+    assert decision.chosen is not None
+
+
+def test_defense_accepts_chip_for_bad_trade() -> None:
+    # Spending a costly, slow tank to stop a single ice-spirit hit is a bad
+    # trade: the gate accepts the chip and keeps elixir.
+    state = _combat_state(
+        enemies=(_unit(Units.ICE_SPIRIT, 3, 10),),
+        hand=(None, Cards.GOLEM, Cards.ARCHERS, Cards.MUSKETEER, Cards.GIANT),
+    )
+    decision = _defense_engine().evaluate(state)
+    assert decision.defense["action"] in (
+        "no_effective_defense",
+        "accept_chip",
+    )
+    assert decision.defense["urgent"] is False
+    assert decision.defense.get("chosen") is False
+    assert decision.decision_basis != "defense"
+    assert decision.defense["accepted_damage"] > 0
+
+
+def test_defense_no_defense_when_board_safe() -> None:
+    # With no recognised threat the board is safe and offense proceeds.
+    state = _combat_state(enemies=())
+    decision = _defense_engine().evaluate(state)
+    assert decision.defense["action"] == "no_threat"
+    assert decision.defense["urgent"] is False
+    assert decision.defense.get("chosen") is False

@@ -113,6 +113,41 @@ intelligence:
     emergency_override_threshold: 0.3
     weight_resource_efficiency: 0.5
     weight_projected_waste: 0.3
+    # A macro/build-up plan drives the choice only when its same-horizon
+    # score beats the best single/two-card play by this fraction.
+    override_margin: 0.15
+    # Bound on opening plays evaluated for macro plans (including build-up
+    # tiles).
+    max_first_candidates: 6
+    # A tank build-up waits until the tank has walked at least this many
+    # tiles before support follows; the support tile is projected that far
+    # behind the tank along its path.
+    support_min_advance: 1.5
+    # Longest a scheduled macro follow-up is held before it is dropped.
+    commitment_timeout: 8.0
+
+  # Defense-first gate: checked every frame over its own longer lookahead
+  # before any offensive play is considered. All numbers are heuristic
+  # assumptions, not game data, and are reported with every decision.
+  defense:
+    enabled: true
+    # Longer than the offensive horizon so slow tanks are seen approaching.
+    horizon: 12.0
+    # Non-urgent chip damage is only answered when the best defensive play
+    # prevents at least this much tower HP per elixir spent.
+    min_damage_per_elixir: 30.0
+    # Tower HP used to value one elixir in the trade comparison: spend only
+    # when prevented HP also exceeds cost * elixir_value_hp.
+    elixir_value_hp: 30.0
+    # A threatened tower at or below this fraction of max HP is critical:
+    # defended regardless of the damage-per-elixir threshold.
+    critical_tower_fraction: 0.25
+    # At or below this fraction of max HP, or in overtime, the non-urgent
+    # threshold is multiplied by urgent_threshold_factor (chip matters more).
+    low_tower_fraction: 0.5
+    urgent_threshold_factor: 0.5
+    # Bound on defensive placements simulated per affordable card.
+    max_candidates_per_card: 6
 
   # Explicit thresholds used by tactical recognition and placement search.
   # They are assumptions, reported with every tactical assessment.

@@ -170,6 +170,32 @@
             <input type="number" data-key="intelligence.macro.weight_resource_efficiency" min="0" step="0.05"></label>
           <label class="field"><span>Weight: projected waste</span>
             <input type="number" data-key="intelligence.macro.weight_projected_waste" min="0" step="0.05"></label>
+          <label class="field"><span>Macro override margin vs single/two-card</span>
+            <input type="number" data-key="intelligence.macro.override_margin" min="0" step="0.05"></label>
+          <label class="field"><span>Max macro opening candidates</span>
+            <input type="number" data-key="intelligence.macro.max_first_candidates" min="1" step="1"></label>
+          <label class="field"><span>Build-up support minimum advance (tiles)</span>
+            <input type="number" data-key="intelligence.macro.support_min_advance" min="0" step="0.5"></label>
+          <label class="field"><span>Follow-up commitment timeout (seconds)</span>
+            <input type="number" data-key="intelligence.macro.commitment_timeout" min="0.1" step="0.5"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Defense-first gate (heuristic assumptions)</legend>
+          <label class="check"><input type="checkbox" data-key="intelligence.defense.enabled"> Check defense before every offensive play</label>
+          <label class="field"><span>Defense lookahead (seconds)</span>
+            <input type="number" data-key="intelligence.defense.horizon" min="0.5" step="0.5"></label>
+          <label class="field"><span>Min prevented tower HP per elixir</span>
+            <input type="number" data-key="intelligence.defense.min_damage_per_elixir" min="0" step="1"></label>
+          <label class="field"><span>Tower HP value of 1 elixir</span>
+            <input type="number" data-key="intelligence.defense.elixir_value_hp" min="0.1" step="1"></label>
+          <label class="field"><span>Critical tower HP fraction (0-1)</span>
+            <input type="number" data-key="intelligence.defense.critical_tower_fraction" min="0" max="1" step="0.05"></label>
+          <label class="field"><span>Low tower HP fraction (0-1)</span>
+            <input type="number" data-key="intelligence.defense.low_tower_fraction" min="0" max="1" step="0.05"></label>
+          <label class="field"><span>Urgent threshold factor (&lt;= 1)</span>
+            <input type="number" data-key="intelligence.defense.urgent_threshold_factor" min="0" max="1" step="0.05"></label>
+          <label class="field"><span>Max defensive placements per card</span>
+            <input type="number" data-key="intelligence.defense.max_candidates_per_card" min="1" step="1"></label>
         </fieldset>
         <fieldset>
           <legend>Tactical thresholds</legend>

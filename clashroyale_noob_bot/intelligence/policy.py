@@ -168,14 +168,6 @@ class IntelligencePolicy:
         # any commitment when the battle resets.
         self._economy.observe(state)
 
-        # Execute a scheduled macro follow-up once it is due, before running a
-        # fresh evaluation. The follow-up takes priority so elixir is held for
-        # the planned support card instead of being spent on something else.
-        if self.mode == "active":
-            follow_up = self._maybe_execute_commitment(state)
-            if follow_up is not None:
-                return follow_up
-
         if self.mode == "shadow":
             fallback_play = self._fallback_choose(state)
             decision = self._evaluate(state, self._economy)
@@ -188,10 +180,88 @@ class IntelligencePolicy:
                 )
             return fallback_play
 
+        # Evaluate before anything else so the defense gate runs every frame
+        # and before any scheduled offensive follow-up is executed.
         decision = self._evaluate(state, self._economy)
+        if decision is not None:
+            self._record_decision(decision)
+        if decision is not None and decision.defense.get("action") == "defend":
+            # Defense-first: any defensive play cancels a pending offensive
+            # plan commitment and may spend the elixir it was reserving.
+            if self._economy.commitment is not None:
+                logger.info(
+                    "Intelligence defense cleared macro commitment {}",
+                    self._economy.commitment.label,
+                )
+                self._economy.clear_commitment()
+            return self._play_decision(state, decision)
+
+        # No defensive play is required: execute a scheduled macro follow-up
+        # once it is due, before playing a fresh offensive choice.
+        follow_up = self._maybe_execute_commitment(state)
+        if follow_up is not None:
+            return follow_up
         if decision is None:
-            return self._fallback_choose(state)
-        self._record_decision(decision)
+            return self._fallback_choose_guarded(state)
+        return self._play_decision(state, decision)
+
+    @staticmethod
+    def _play_cost(state: State, play: Play) -> float:
+        card = plays.hand_card(state, play.hand_index)
+        if card is None:
+            return 0.0
+        surcharge = 1 if card.name == "mirror" else 0
+        return float(card.cost + surcharge)
+
+    def _reserve_blocks_play(self, state: State, cost: float) -> bool:
+        """Whether a fresh play would spend elixir reserved for a commitment.
+
+        While a macro follow-up is pending (and not under the emergency
+        override), spending is only allowed when elixir projected at the
+        follow-up's due time still covers ``follow_up_cost + reserve``.
+        Defense is handled before this check: it cancels the commitment and
+        releases the reserve.
+        """
+        commitment = self._economy.commitment
+        if commitment is None or commitment.emergency_override:
+            return False
+        current_elixir = float(state.elixir)
+        if self._economy.in_battle:
+            tracked = float(self._economy.elixir_lower_bound)
+            current_elixir = max(current_elixir, tracked)
+        projected_after = current_elixir - cost
+        elapsed = self._economy.model_elapsed
+        due = commitment.due_elapsed()
+        if due is not None and elapsed is not None:
+            advanced, _ = self._economy.model.advance(
+                projected_after, elapsed, due
+            )
+            projected_after = float(advanced)
+        required = float(commitment.follow_up_cost) + max(
+            0.0, float(commitment.reserve)
+        )
+        return projected_after + 1e-9 < required
+
+    def _fallback_choose_guarded(self, state: State) -> Play | None:
+        play = self._fallback_choose(state)
+        if play is not None and self._reserve_blocks_play(
+            state, self._play_cost(state, play)
+        ):
+            logger.info(
+                "Holding elixir reserved for macro follow-up instead of "
+                "playing fallback {} at ({}, {})",
+                state.cards[play.hand_index + 1].name
+                if play.hand_index + 1 < len(state.cards)
+                else "?",
+                play.tile_x,
+                play.tile_y,
+            )
+            return None
+        return play
+
+    def _play_decision(
+        self, state: State, decision: DecisionRecord
+    ) -> Play | None:
         play = decision.to_play()
         if play is None:
             return None
@@ -203,10 +273,29 @@ class IntelligencePolicy:
                 "falling back to the built-in policy",
                 error,
             )
-            return self._fallback_choose(state)
+            return self._fallback_choose_guarded(state)
+        if (
+            decision.chosen is not None
+            and self._economy.commitment is not None
+            and self._reserve_blocks_play(state, decision.chosen.cost)
+        ):
+            logger.info(
+                "Holding elixir reserved for macro follow-up {} instead of "
+                "playing {} at ({}, {})",
+                self._economy.commitment.label,
+                decision.chosen.card_key,
+                decision.chosen.tile_x,
+                decision.chosen.tile_y,
+            )
+            return None
         if decision.chosen is not None:
             logger.info(
-                "Intelligence plays {} at ({}, {}) with score {:+.2f}",
+                "Intelligence plays {} at ({}, {}) with score {:+.2f}"
+                + (
+                    " (defense-first)"
+                    if decision.decision_basis == "defense"
+                    else ""
+                ),
                 decision.chosen.card_key,
                 decision.chosen.tile_x,
                 decision.chosen.tile_y,
@@ -216,6 +305,10 @@ class IntelligencePolicy:
         # for the scheduled follow-up so it can be played when due.
         if decision.chosen_macro_plan is not None:
             self._set_macro_commitment(state, decision.chosen_macro_plan)
+        elif self._economy.commitment is not None:
+            # A different play abandons the pending follow-up it was saving
+            # for; the reserve is released with it.
+            self._economy.clear_commitment()
         # Record the intent so the economy tracker can confirm it on the
         # next observed frame.
         self._economy.record_intent(state, play)
@@ -225,29 +318,44 @@ class IntelligencePolicy:
         """Play a scheduled macro follow-up once it is due and still legal.
 
         Returns the follow-up play, or ``None`` when there is no due
-        commitment. A due commitment whose follow-up can no longer be made
-        (wrong card in hand, not ready, not affordable, or illegal tile) is
-        cleared so the frame falls through to a fresh evaluation.
+        commitment. A commitment older than ``macro.commitment_timeout``, or
+        whose follow-up can no longer be made (card not in hand/ready, not
+        affordable, or illegal tile) is cleared so the frame falls through to
+        a fresh evaluation.
         """
         commitment = self._economy.commitment
-        if commitment is None or commitment.follow_up_hand_index is None:
+        if commitment is None or commitment.follow_up_card_key is None:
             return None
         elapsed = self._economy.model_elapsed
-        if elapsed is None or not commitment.is_due(elapsed):
+        if elapsed is None:
+            return None
+        if (
+            commitment.created_elapsed is not None
+            and elapsed - commitment.created_elapsed
+            > self.settings.macro.commitment_timeout + 1e-9
+        ):
+            logger.info(
+                "Intelligence dropped commitment {} after timeout",
+                commitment.label,
+            )
+            self._economy.clear_commitment()
+            return None
+        if not commitment.is_due(elapsed):
             return None
         follow_up = self._follow_up_play(state, commitment)
         if follow_up is None:
-            # Card moved out of the planned hand slot, or the play is no
-            # longer ready/affordable/legal: drop the commitment.
+            # Card not in hand/ready, no longer affordable, or illegal tile:
+            # drop the commitment.
             self._economy.clear_commitment()
             return None
         self._economy.clear_commitment()
         self._economy.record_intent(state, follow_up)
         logger.info(
-            "Intelligence plays scheduled follow-up {} at ({}, {})",
+            "Intelligence plays scheduled follow-up {} at ({}, {}) from hand {}",
             commitment.follow_up_card_key,
             follow_up.tile_x,
             follow_up.tile_y,
+            follow_up.hand_index,
         )
         return follow_up
 
@@ -255,19 +363,38 @@ class IntelligencePolicy:
     def _follow_up_play(
         state: State, commitment: PlanCommitment
     ) -> Play | None:
-        hand_index = commitment.follow_up_hand_index
+        card_key = commitment.follow_up_card_key
+        if card_key is None:
+            return None
+        # Track the planned follow-up by card name across hand rotation:
+        # after the first play the physical hand slot shifts even though the
+        # card is the same card.
+        candidates: list[int] = []
+        if commitment.follow_up_hand_index is not None:
+            candidates.append(commitment.follow_up_hand_index)
+        for index in range(4):
+            if index not in candidates:
+                candidates.append(index)
+        hand_index: int | None = None
+        for index in candidates:
+            card = plays.hand_card(state, index)
+            if (
+                card is not None
+                and card.name == card_key
+                and index in state.ready
+            ):
+                hand_index = index
+                break
         if hand_index is None:
-            return None
-        card = plays.hand_card(state, hand_index)
-        if card is None or card.name != commitment.follow_up_card_key:
-            return None
-        if hand_index not in state.ready:
-            return None
-        if state.elixir < commitment.follow_up_cost:
             return None
         tile_x = commitment.follow_up_tile_x
         tile_y = commitment.follow_up_tile_y
         if tile_x is None or tile_y is None:
+            return None
+        card = plays.hand_card(state, hand_index)
+        if card is None:
+            return None
+        if state.elixir < commitment.follow_up_cost:
             return None
         if [tile_x, tile_y] not in plays.tiles_for(card, state):
             return None
@@ -296,6 +423,7 @@ class IntelligencePolicy:
                 created_elapsed=self._economy.model_elapsed,
                 delay=follow_up["delay"],
                 reserve=plan.reserve_elixir,
+                emergency_override=plan.emergency_override,
             )
         )
 
