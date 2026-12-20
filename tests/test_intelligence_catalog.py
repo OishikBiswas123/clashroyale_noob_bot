@@ -122,6 +122,23 @@ def test_tower_stats_are_level_aware(catalog: Catalog) -> None:
     assert king.range == 7.0
 
 
+def test_spirit_units_are_marked_one_shot_with_assumption_provenance(
+    catalog: Catalog,
+) -> None:
+    for unit_key in (
+        "ice_spirit",
+        "fire_spirit",
+        "electro_spirit",
+        "heal_spirit",
+    ):
+        card_key = catalog.canonical_card_for_unit(unit_key).key
+        stats = catalog.unit_stats(card_key, unit_key, 11)
+        assert stats.one_shot is True
+        assert stats.provenance["one_shot"].status == "assumption"
+    # A regular troop is not single-use.
+    assert catalog.unit_stats("knight", "knight", 11).one_shot is False
+
+
 def test_default_catalog_is_cached() -> None:
     assert default_catalog() is default_catalog()
 

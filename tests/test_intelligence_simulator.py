@@ -216,6 +216,65 @@ def test_shield_absorbs_before_health_in_simulation() -> None:
     assert guard.shield == 256 - 128
 
 
+def test_spirit_units_explode_once_and_are_consumed(
+    catalog: Catalog,
+) -> None:
+    # Ice Spirit previously stayed alive and landed five hits (550 tower
+    # damage) over six seconds. It is single-use: one explosion, then gone.
+    scenario = Scenario(
+        allies=(
+            _spawn(
+                Side.ALLY,
+                "ice_spirit",
+                "ice_spirit",
+                3.5,
+                22.0,
+                already_deployed=True,
+            ),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        duration=5.0,
+    )
+    result = run_simulation(scenario, catalog=catalog)
+    assert result.damage_to_towers["ally"] == 110.0
+    ally_attacks = [
+        event
+        for event in result.events
+        if event.kind == "attack" and event.side == "ally"
+    ]
+    assert len(ally_attacks) == 1
+    assert any(
+        event.kind == "death" and "one_shot_consumed" in event.detail
+        for event in result.events
+    )
+    assert any(
+        "single-use unit removed after its first attack" in reason
+        for reason in result.incomplete_reasons
+    )
+    # Fire Spirit's explosion uses its own area radius once, then stops.
+    fire = Scenario(
+        allies=(
+            _spawn(
+                Side.ALLY,
+                "fire_spirit",
+                "fire_spirit",
+                3.5,
+                22.0,
+                already_deployed=True,
+            ),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        duration=5.0,
+    )
+    fire_result = run_simulation(fire, catalog=catalog)
+    assert fire_result.damage_to_towers["ally"] == 215.0
+    assert sum(
+        1
+        for event in fire_result.events
+        if event.kind == "attack" and event.side == "ally"
+    ) == 1
+
+
 def test_unknown_spell_effect_is_reported_not_silently_ignored() -> None:
     scenario = Scenario(
         spells=(SpellCast(Side.ALLY, "rage", (9.0, 16.0), level=11),),

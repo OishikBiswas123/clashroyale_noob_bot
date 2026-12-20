@@ -34,6 +34,13 @@ from clashroyale_noob_bot.intelligence.mechanics import (
     speed_tiles_per_second,
 )
 
+# Secondary effects of one-shot spirits that the entity model cannot express.
+ONE_SHOT_EFFECT_NOTES = {
+    "ice_spirit": "freeze/slow secondary effect",
+    "electro_spirit": "stun/chain secondary effect",
+    "heal_spirit": "ally healing secondary effect",
+}
+
 
 class Side(StrEnum):
     ALLY = "ally"
@@ -218,6 +225,7 @@ class _Entity:
     death_damage: float | None = None
     death_spawns: tuple[tuple[str, int], ...] = ()
     death_spawns_applied: bool = False
+    one_shot: bool = False
 
     @property
     def is_tower(self) -> bool:
@@ -461,6 +469,15 @@ class _Simulation:
                 f"{resolved_card}/{unit_key}: unmodelled mechanics "
                 f"({', '.join(unmodelled)})"
             )
+        if stats.one_shot:
+            effect_note = ONE_SHOT_EFFECT_NOTES.get(unit_key)
+            detail = (
+                f"; {effect_note} not modelled" if effect_note else ""
+            )
+            self.note(
+                f"{resolved_card}/{unit_key}: single-use unit removed after "
+                f"its first attack (one explosion per spirit){detail}"
+            )
         if stats.projectile:
             self.note(
                 f"{resolved_card}/{unit_key}: projectile travel timing not modelled"
@@ -552,6 +569,7 @@ class _Simulation:
                 if stats.death_damage is not None
                 else None,
                 death_spawns=stats.death_spawns,
+                one_shot=stats.one_shot,
             )
             self.entities.append(entity)
             created.append(entity)
@@ -973,6 +991,22 @@ class _Simulation:
             )
         if packets:
             self._apply_packets(packets, t)
+        # Single-use spirits explode on their first attack and are removed
+        # afterwards. The attack above has already landed; a spirit killed by
+        # a simultaneous counter-attack is not removed a second time.
+        for attacker, _target in actions:
+            if attacker.one_shot and attacker.alive:
+                attacker.alive = False
+                self.events.append(
+                    SimEvent(
+                        time=t,
+                        kind="death",
+                        side=attacker.side.value,
+                        target_id=attacker.id,
+                        detail=f"{attacker.card_key}/{attacker.unit_key} one_shot_consumed",
+                    )
+                )
+                self._apply_death_spawns(attacker)
         # Deployment counts the tick interval that just finished, so a unit
         # with a one-second deploy becomes active at exactly t=1.0.
         for entity in self.entities:

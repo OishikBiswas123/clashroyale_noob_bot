@@ -129,6 +129,19 @@ TOWER_PROVENANCE = Provenance(
     status="derived_unverified",
     derivation="HP from observed tower table; damage scaled from legacy level 1",
 )
+ONE_SHOT_PROVENANCE = Provenance(
+    source="explicit game mechanics assumption",
+    status="assumption",
+    derivation="single-use spirit units are removed after their first attack",
+)
+
+# Single-use spirit troops attack once (an explosion) and are then gone.
+# Their data rows have no flag for this, so the set is explicit here and the
+# simulator reports it as an assumption. Freeze/slow/chain/heal side effects
+# are separate mechanics and remain unmodelled.
+ONE_SHOT_UNITS = frozenset(
+    {"ice_spirit", "fire_spirit", "electro_spirit", "heal_spirit"}
+)
 
 
 @dataclass(frozen=True)
@@ -160,6 +173,7 @@ class UnitStats:
     building: bool | None
     flying: bool | None
     projectile: bool | None
+    one_shot: bool = False
     death_spawns: tuple[tuple[str, int], ...] = ()
     provenance: dict[str, Provenance] = field(default_factory=dict)
 
@@ -679,6 +693,9 @@ class Catalog:
                     provenance[target] = BALANCE_PROVENANCE
 
         death_spawns = _spawn_tuple(raw.get("death_spawns"))
+        one_shot = unit_key in ONE_SHOT_UNITS
+        if one_shot:
+            provenance["one_shot"] = ONE_SHOT_PROVENANCE
         return UnitStats(
             card_key=card_key,
             unit_key=unit_key,
@@ -705,6 +722,7 @@ class Catalog:
             building=_as_bool(values["building"]),
             flying=_as_bool(values["flying"]),
             projectile=_as_bool(values["projectile"]),
+            one_shot=one_shot,
             death_spawns=death_spawns,
             provenance=provenance,
         )
