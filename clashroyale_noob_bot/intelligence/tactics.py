@@ -1069,7 +1069,10 @@ def _tank_behind_king_candidates(
         return []
 
     result: list[PlacementCandidate] = []
-    # Tank placements behind king tower.
+    # Tank placements behind king tower. Support is no longer generated here:
+    # a support tile depends on where the tank has actually walked when the
+    # follow-up is played, so macro planning derives it from the tank's
+    # projected position.
     for tile_x, tile_y in settings.tank_behind_king_tiles:
         if (tile_x, tile_y) in legal:
             result.append(
@@ -1080,38 +1083,153 @@ def _tank_behind_king_candidates(
                     f"tactical_tank_behind_king: {card_info.key} walks while elixir regenerates",
                 )
             )
-    if len(result) >= settings.max_placements:
-        return result
+            if len(result) >= settings.max_placements:
+                break
+    return result
 
-    # Support-behind-tank placements: for each tank placement, add nearby
-    # tiles where support units can be placed behind the tank.
-    max_dist = settings.support_behind_tank_max_distance
-    support_tiles: set[tuple[int, int]] = set()
-    for placement in result:
-        base_x, base_y = placement.tile_x, placement.tile_y
-        for dx in range(-int(max_dist), int(max_dist) + 1):
-            for dy in range(-int(max_dist), int(max_dist) + 1):
-                if dx * dx + dy * dy > max_dist * max_dist:
-                    continue
-                x, y = base_x + dx, base_y + dy
-                if (x, y) in legal and (x, y) not in support_tiles:
-                    support_tiles.add((x, y))
-    # Sort support tiles by distance to tank (closer first).
-    for tile_x, tile_y in sorted(
-        support_tiles,
-        key=lambda t: (
-            (t[0] - result[0].tile_x) ** 2 + (t[1] - result[0].tile_y) ** 2
-        ),
-    ):
-        result.append(
+
+def _defensive_line_candidates(
+    assessment: TacticalAssessment,
+    *,
+    legal: set[tuple[int, int]],
+    max_per_tower: int = 2,
+) -> list[PlacementCandidate]:
+    """Guaranteed fallback tiles between each threatened tower and the river.
+
+    Geometry-aware intercepts can be empty when an enemy is still on its own
+    side of the map or when the legal candidate budget is tight. These tiles
+    sit in the threatened lane a few tiles in front of the tower so the
+    simulator always gets a chance to test a direct defence there.
+    """
+    towers = sorted({threat.target_tower for threat in assessment.threats})
+    result: list[PlacementCandidate] = []
+    for tower_name in towers:
+        tower_point = TOWER_CENTRES.get(tower_name)
+        if tower_point is None:
+            continue
+        ideal = (tower_point[0], tower_point[1] + 4.0)
+        ranked: list[tuple[float, int, int]] = []
+        for tile_x, tile_y in legal:
+            point = tile_centre(tile_x, tile_y)
+            if abs(point[0] - tower_point[0]) > 4.5:
+                continue
+            if not (tower_point[1] + 1.0 <= point[1] <= tower_point[1] + 7.0):
+                continue
+            score = _distance(point, ideal) + 0.1 * abs(
+                point[0] - tower_point[0]
+            )
+            ranked.append((score, tile_x, tile_y))
+        ranked.sort()
+        for _, tile_x, tile_y in ranked[:max_per_tower]:
+            result.append(
+                PlacementCandidate(
+                    tile_x,
+                    tile_y,
+                    tile_centre(tile_x, tile_y),
+                    f"defense_line_{tower_name}: block the approach to {tower_name}",
+                )
+            )
+    return result
+
+
+def defensive_placements_for_card(
+    assessment: TacticalAssessment,
+    *,
+    card_info: CardInfo,
+    catalog: Catalog,
+    level: int,
+    legal_tiles: Sequence[tuple[int, int]],
+    settings: TacticalSettings | None = None,
+    spell: SpellStats | None = None,
+    include_tactical: bool = True,
+    max_placements: int = 6,
+) -> list[PlacementCandidate]:
+    """Placements that can actually stop or delay a threat right now.
+
+    Unlike the general offensive proposal list this never includes a
+    tank-behind-king build-up tile. It always adds fallback tiles in the
+    threatened lane/tower so defensive options are present even when the
+    per-card candidate budget is small.
+    """
+    tactical = settings or TacticalSettings()
+    legal = set(legal_tiles)
+    if not legal or max_placements < 1:
+        return []
+    proposals: list[PlacementCandidate] = []
+    if card_info.spell is not None:
+        damage_spell = spell is not None and (
+            spell.damage is not None or spell.crown_tower_damage is not None
+        )
+        if not damage_spell:
+            return []
+        radius = (
+            spell.radius
+            if spell is not None and spell.radius is not None
+            else tactical.spell_cluster_radius
+        )
+        if include_tactical:
+            proposals.extend(
+                PlacementCandidate(
+                    cluster.tile_x,
+                    cluster.tile_y,
+                    cluster.point,
+                    f"tactical_spell_cluster: hit {cluster.count} enemy units",
+                )
+                for cluster in _find_spell_clusters(
+                    assessment.threats,
+                    radius=radius,
+                    min_size=tactical.min_spell_cluster,
+                    max_clusters=tactical.max_clusters,
+                    legal_tiles=sorted(legal),
+                )
+            )
+        # A single Prince or Mini P.E.K.K.A is still a valid spell target.
+        proposals.extend(
             PlacementCandidate(
-                tile_x,
-                tile_y,
-                tile_centre(tile_x, tile_y),
-                f"tactical_support_behind_tank: support for tank at ({result[0].tile_x}, {result[0].tile_y})",
+                cluster.tile_x,
+                cluster.tile_y,
+                cluster.point,
+                f"defense_spell_cluster: hit {cluster.count} enemy units",
+            )
+            for cluster in _find_spell_clusters(
+                assessment.threats,
+                radius=radius,
+                min_size=1,
+                max_clusters=tactical.max_clusters,
+                legal_tiles=sorted(legal),
             )
         )
-        if len(result) >= settings.max_placements:
+    elif card_info.card_type == "building":
+        if include_tactical:
+            proposals.extend(
+                _pull_candidates(assessment, legal=legal, settings=tactical)
+            )
+    else:
+        unit_key = card_info.primary_unit
+        if unit_key is not None:
+            try:
+                stats = catalog.unit_stats(card_info.key, unit_key, level)
+            except CatalogError:
+                stats = None
+            if stats is not None and include_tactical:
+                proposals.extend(
+                    _intercept_candidates(
+                        assessment,
+                        own_stats=stats,
+                        legal=legal,
+                        settings=tactical,
+                    )
+                )
+    proposals.extend(_defensive_line_candidates(assessment, legal=legal))
+    seen: set[tuple[int, int]] = set()
+    result: list[PlacementCandidate] = []
+    for placement in proposals:
+        tile = (placement.tile_x, placement.tile_y)
+        if tile not in legal or tile in seen:
+            continue
+        seen.add(tile)
+        result.append(placement)
+        if len(result) >= max_placements:
             break
     return result
 

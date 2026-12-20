@@ -22,6 +22,7 @@ from clashroyale_noob_bot.intelligence.strategy import (
 from clashroyale_noob_bot.intelligence.tactics import (
     TacticalSettings,
     assess_tactics,
+    defensive_placements_for_card,
     tactical_placements_for_card,
 )
 from tests.conftest import make_state
@@ -548,3 +549,117 @@ def test_default_settings_active_horizon_and_neutral_initiative() -> None:
     assert decision.chosen is not None
     assert decision.chosen.card_key == "minions"
     assert decision.chosen.score > 0
+
+
+def test_defensive_placements_never_offer_build_up_and_keep_fallback_line() -> (
+    None
+):
+    state = _combat_state(enemies=(_unit(Units.GIANT, 3, 15),))
+    assessment = assess_tactics(state, catalog=CATALOG, opponent_level=11)
+    legal = legal_placement_tiles()
+    settings = TacticalSettings()
+    placements = defensive_placements_for_card(
+        assessment,
+        card_info=CATALOG.card("giant"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal,
+        settings=settings,
+        max_placements=12,
+    )
+    assert placements
+    build_up_tiles = {tuple(tile) for tile in settings.tank_behind_king_tiles}
+    assert all(
+        (item.tile_x, item.tile_y) not in build_up_tiles for item in placements
+    )
+    assert not any(
+        item.reason.startswith("tactical_tank_behind_king")
+        for item in placements
+    )
+    assert any(
+        item.reason.startswith("defense_line_left_ally_princess")
+        for item in placements
+    )
+    # Even without tactical proposals the guaranteed line tiles remain.
+    fallback_only = defensive_placements_for_card(
+        assessment,
+        card_info=CATALOG.card("giant"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal,
+        settings=settings,
+        include_tactical=False,
+        max_placements=2,
+    )
+    assert len(fallback_only) == 2
+    assert all(
+        item.reason.startswith("defense_line_left_ally_princess")
+        for item in fallback_only
+    )
+    tower_point = TOWER_CENTRES["left_ally_princess"]
+    for item in fallback_only:
+        point = tile_centre(item.tile_x, item.tile_y)
+        assert abs(point[0] - tower_point[0]) <= 4.5
+        assert tower_point[1] + 1.0 <= point[1] <= tower_point[1] + 7.0
+
+
+def test_defensive_placements_single_target_spell_and_air_restriction() -> (
+    None
+):
+    state = _combat_state(enemies=(_unit(Units.PRINCE, 8, 13),))
+    assessment = assess_tactics(state, catalog=CATALOG, opponent_level=11)
+    legal = legal_placement_tiles()
+    spell = CATALOG.spell_stats("fireball", 11)
+    placements = defensive_placements_for_card(
+        assessment,
+        card_info=CATALOG.card("fireball"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal,
+        spell=spell,
+        max_placements=6,
+    )
+    assert any(
+        item.reason.startswith("defense_spell_cluster: hit 1 enemy unit")
+        for item in placements
+    )
+    # A spell with no modelled damage cannot be proposed as a defence.
+    assert (
+        defensive_placements_for_card(
+            assessment,
+            card_info=CATALOG.card("fireball"),
+            catalog=CATALOG,
+            level=11,
+            legal_tiles=legal,
+            spell=None,
+        )
+        == []
+    )
+
+    air_state = _combat_state(enemies=(_unit(Units.MINION, 5, 18),))
+    air_assessment = assess_tactics(
+        air_state, catalog=CATALOG, opponent_level=11
+    )
+    knight_placements = defensive_placements_for_card(
+        air_assessment,
+        card_info=CATALOG.card("knight"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal,
+    )
+    assert knight_placements
+    assert not any(
+        item.reason.startswith("tactical_intercept")
+        for item in knight_placements
+    )
+    archer_placements = defensive_placements_for_card(
+        air_assessment,
+        card_info=CATALOG.card("archers"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal,
+    )
+    assert any(
+        "(air)" in item.reason and item.reason.startswith("tactical_intercept")
+        for item in archer_placements
+    )
