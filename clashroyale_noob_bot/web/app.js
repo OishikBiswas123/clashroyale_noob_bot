@@ -584,6 +584,49 @@ function renderIntelligenceDecision(snapshot) {
       );
     }
   }
+  const opponent = decision.opponent ?? {};
+  if (opponent.enabled) {
+    lines.push(
+      `Opponent belief: available ${opponent.available === true}, confidence ${Number(opponent.confidence ?? 0).toFixed(2)} ${opponent.confidence_meets_threshold === true ? "(meets threshold)" : "(below threshold)"}.`
+    );
+    if (opponent.support_urgency === true) {
+      lines.push("Opponent support urgency: threats treated as urgent (opponent can afford support elixir).");
+    }
+    if (opponent.risk_factor != null) {
+      lines.push(
+        `Offensive commitment risk factor: ${Number(opponent.risk_factor).toFixed(2)} (max discount ${Number((opponent.commitment_risk ?? 0) * 100).toFixed(0)}%).`
+      );
+    }
+  }
+  const endgame = decision.endgame ?? {};
+  if (endgame.enabled) {
+    const endgameEl = $("intel-decision-endgame");
+    const phase = endgame.in_overtime === true ? "overtime" : `${Number(endgame.time_left ?? 0).toFixed(0)}s left`;
+    endgameEl.replaceChildren(
+      el("li", "", `Endgame: ${phase} (${endgame.elixir_phase ?? "—"}), our tower HP ${Number(endgame.tower_hp_lead).toFixed(0)} HP (${Number(endgame.tower_hp_lead_fraction * 100).toFixed(0)}% of a princess tower), ${endgame.behind === true ? "behind" : endgame.ahead === true ? "ahead" : "level"}.`),
+      el("li", "", `Tower-damage terms scaled by ${Number(endgame.damage_multiplier ?? 1).toFixed(2)}, defense threshold scaled by ${Number(endgame.defense_factor ?? 1).toFixed(2)}.`),
+    );
+  } else {
+    $("intel-decision-endgame").replaceChildren();
+  }
+  const sacrifice = decision.sacrifice ?? {};
+  if (sacrifice.enabled) {
+    const sacrificeEl = $("intel-decision-sacrifice");
+    if (sacrifice.considered === true) {
+      const cp = sacrifice.counter_play ?? {};
+      sacrificeEl.replaceChildren(
+        el("li", "", `Tower sacrifice considered: letting ${sacrifice.tower ?? "—"} die (${Number(sacrifice.hp_sacrificed ?? 0).toFixed(0)} HP), keeping ${Number(sacrifice.elixir_kept ?? 0).toFixed(0)} elixir.`),
+        el("li", "", `Counter-play ${cp.label ?? "—"} — enemy tower damage ${Number(cp.enemy_tower_damage ?? 0).toFixed(0)}, king trade ${sacrifice.enemy_king_destroyed === true}, ally tower HP saved elsewhere ${Number(sacrifice.ally_tower_saved_elsewhere ?? 0).toFixed(0)}.`),
+        el("li", "", `Sacrifice ${sacrifice.accepted === true ? "accepted" : "rejected"}: ${sacrifice.reason ?? ""}`),
+      );
+    } else {
+      sacrificeEl.replaceChildren(
+        el("li", "", `Tower sacrifice: ${sacrifice.reason ?? "not considered."}`),
+      );
+    }
+  } else {
+    $("intel-decision-sacrifice").replaceChildren();
+  }
   const plans = Array.isArray(decision.plans) ? decision.plans : [];
   if (plans.length) {
     const best = plans[0];
