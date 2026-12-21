@@ -268,11 +268,14 @@ def test_spirit_units_explode_once_and_are_consumed(
     )
     fire_result = run_simulation(fire, catalog=catalog)
     assert fire_result.damage_to_towers["ally"] == 215.0
-    assert sum(
-        1
-        for event in fire_result.events
-        if event.kind == "attack" and event.side == "ally"
-    ) == 1
+    assert (
+        sum(
+            1
+            for event in fire_result.events
+            if event.kind == "attack" and event.side == "ally"
+        )
+        == 1
+    )
 
 
 def test_unknown_spell_effect_is_reported_not_silently_ignored() -> None:
@@ -384,3 +387,78 @@ def test_scenario_from_dict_parses_and_validates_delays() -> None:
                 ]
             }
         )
+
+
+def test_unknown_first_hit_is_reported_with_explicit_fallback() -> None:
+    scenario = Scenario(
+        allies=(_spawn(Side.ALLY, "x_bow", "x_bow", 9.0, 10.0),),
+        duration=2.0,
+    )
+    result = run_simulation(scenario)
+    assert any(
+        "x_bow/x_bow: missing first_hit" in reason
+        for reason in result.incomplete_reasons
+    )
+    assert any(
+        "first-hit delay unknown; treated as zero for this run" in reason
+        for reason in result.incomplete_reasons
+    )
+
+
+def test_skeleton_barrel_reports_unmodelled_release_and_death_damage() -> None:
+    scenario = Scenario(
+        allies=(
+            _spawn(
+                Side.ALLY,
+                "skeleton_barrel",
+                "skeleton_barrel",
+                3.5,
+                25.0,
+                hp=1,
+                already_deployed=True,
+            ),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        duration=2.0,
+    )
+    result = run_simulation(scenario)
+    # The reference table supplies 163 death damage at Level 11.
+    assert result.damage_to_towers["ally"] == 163
+    assert any(
+        "skeleton release on death" in reason
+        for reason in result.incomplete_reasons
+    )
+
+
+def test_auxiliary_death_entity_is_not_spawned_as_a_troop() -> None:
+    scenario = Scenario(
+        allies=(
+            _spawn(
+                Side.ALLY,
+                "balloon",
+                "balloon",
+                3.5,
+                25.0,
+                hp=1,
+                already_deployed=True,
+            ),
+        ),
+        towers=(TowerSetup("left_enemy_princess", level=11),),
+        duration=2.0,
+    )
+    result = run_simulation(scenario)
+    assert result.damage_to_towers["ally"] == 240
+    assert any(
+        "balloon/bomb: auxiliary death-effect entity" in reason
+        for reason in result.incomplete_reasons
+    )
+    assert not any(
+        "balloon/bomb: hitpoints unknown" in reason
+        for reason in result.incomplete_reasons
+    )
+    spawned_bombs = [
+        event
+        for event in result.events
+        if event.kind == "spawn" and event.detail.endswith("/bomb")
+    ]
+    assert spawned_bombs == []

@@ -449,6 +449,13 @@ class _Simulation:
         if count <= 0:
             self.note(f"{resolved_card}/{unit_key}: summon count is unknown")
             return []
+        if stats.effect_entity:
+            self.note(
+                f"{resolved_card}/{unit_key}: auxiliary death-effect entity; "
+                "its effect is represented by the parent card's death "
+                "damage/spawn mechanics"
+            )
+            return []
         base_hp = hp_override if hp_override is not None else stats.hitpoints
         if base_hp is None:
             self.note(
@@ -461,6 +468,8 @@ class _Simulation:
                 f"{resolved_card}/{unit_key}: missing {', '.join(missing)}; "
                 "those effects are not calculated"
             )
+        for effect in card.note_unmodelled_card_effects():
+            self.note(f"{resolved_card}: {effect} not modelled")
         unmodelled = self.catalog.unmodelled_mechanics(
             resolved_card, unit_key, level
         )
@@ -471,9 +480,7 @@ class _Simulation:
             )
         if stats.one_shot:
             effect_note = ONE_SHOT_EFFECT_NOTES.get(unit_key)
-            detail = (
-                f"; {effect_note} not modelled" if effect_note else ""
-            )
+            detail = f"; {effect_note} not modelled" if effect_note else ""
             self.note(
                 f"{resolved_card}/{unit_key}: single-use unit removed after "
                 f"its first attack (one explosion per spirit){detail}"
@@ -482,13 +489,24 @@ class _Simulation:
             self.note(
                 f"{resolved_card}/{unit_key}: projectile travel timing not modelled"
             )
-        if stats.building and any(
+        if stats.spawns:
+            cadence = ", ".join(
+                f"{item.unit_key} x{item.count}"
+                + (
+                    f" every {item.interval:g}s"
+                    if item.interval is not None
+                    else " (interval unknown)"
+                )
+                for item in stats.spawns
+            )
+            self.note(
+                f"{resolved_card}: spawn cadence not modelled ({cadence})"
+            )
+        elif stats.building and any(
             unit != unit_key and unit not in {s.unit_key for s in card.summons}
             for unit in card.units
         ):
-            self.note(
-                f"{resolved_card}: building spawn cadence not present in data"
-            )
+            self.note(f"{resolved_card}: spawn cadence not present in data")
         spec = mechanics.attack_spec_from(stats)
         speed = speed_tiles_per_second(stats.speed)
         if stats.speed is not None and speed is None:
@@ -600,6 +618,15 @@ class _Simulation:
             )
         for effect in card.note_unmodelled_spell_effects():
             self.note(f"{cast.card_key}: {effect} not modelled")
+        for effect in card.note_unmodelled_card_effects():
+            self.note(f"{cast.card_key}: {effect} not modelled")
+        deployable_units = [
+            unit
+            for unit in card.units
+            if not self.catalog.is_spell_payload(
+                cast.card_key, unit, cast.level
+            )
+        ]
         if card.summons:
             for summon in card.summons:
                 self._spawn_units(
@@ -610,7 +637,7 @@ class _Simulation:
                     level=cast.level,
                     count=summon.count,
                 )
-        elif card.units:
+        elif deployable_units:
             self.note(
                 f"{cast.card_key}: spell-spawned units have no summon count in data"
             )

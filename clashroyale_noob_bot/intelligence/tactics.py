@@ -430,9 +430,16 @@ def _roles(stats: UnitStats, settings: TacticalSettings) -> tuple[str, ...]:
         roles.append("flying")
     if stats.targets_only_buildings:
         roles.append("building_targeter")
-    if (stats.hitpoints or 0.0) >= settings.tank_hitpoints:
+    if (
+        not stats.building
+        and (stats.hitpoints or 0.0) >= settings.tank_hitpoints
+    ):
         roles.append("tank")
-    if stats.range is not None and stats.range >= settings.ranged_min_range:
+    if (
+        stats.attacks
+        and stats.range is not None
+        and stats.range >= settings.ranged_min_range
+    ):
         roles.append("ranged")
     if not roles:
         roles.append("unit")
@@ -512,8 +519,9 @@ def _build_threat(
         point, tower_centre, flying=bool(stats.flying)
     )
     speed = mechanics.speed_tiles_per_second(stats.speed)
+    attack_range = stats.range if stats.attacks else None
     reach = mechanics.effective_reach(
-        stats.range or 0.0,
+        attack_range or 0.0,
         stats.collision_radius or 0.0,
         TOWER_RADIUS[kind],
     )
@@ -528,10 +536,20 @@ def _build_threat(
         horizon=settings.threat_horizon,
     )
     roles = _roles(stats, settings)
-    if stats.speed is None or speed is None:
+    if not stats.building and (stats.speed is None or speed is None):
         limitations.append(
             f"{stats.card_key}/{stats.unit_key}: movement speed unknown; "
             "time to reach a tower was not estimated."
+        )
+    if (
+        stats.first_hit is None
+        and stats.damage is not None
+        and stats.damage > 0
+        and stats.hit_speed
+    ):
+        limitations.append(
+            f"{stats.card_key}/{stats.unit_key}: first-hit delay unknown; "
+            "treated as zero for the tower-damage estimate (conservative)."
         )
     return EnemyThreat(
         index=index,
@@ -545,7 +563,7 @@ def _build_threat(
         collision_radius=stats.collision_radius,
         dps=stats.dps,
         speed_tiles_per_second=speed,
-        attack_range=stats.range,
+        attack_range=attack_range,
         roles=roles,
         target_tower=target_tower,
         lane="left" if tile_x < WIDTH / 2 else "right",
@@ -903,8 +921,14 @@ def _intercept_candidates(
         return []
     threats = assessment.threat_map()
     can_air = bool(own_stats.attacks_air)
-    own_range = own_stats.range or 1.0
-    own_is_ranged = own_range >= settings.ranged_min_range
+    own_range = (
+        own_stats.range
+        if own_stats.attacks and own_stats.range is not None
+        else 1.0
+    )
+    own_is_ranged = (
+        own_stats.attacks and own_range >= settings.ranged_min_range
+    )
     own_radius = own_stats.collision_radius or 0.0
 
     # Build target list: push anchors and their support units first, then

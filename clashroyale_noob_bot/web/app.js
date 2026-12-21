@@ -472,6 +472,10 @@ function catalogRows(data) {
     .map(([name, count]) => `${name}: ${count}`)
     .join(", ") || "none";
   const gaps = Object.keys(data.missing_primary_fields ?? {});
+  const coverage = data.field_coverage ?? {};
+  const unknownFieldCount = (fields) =>
+    Object.values(fields ?? {}).reduce(
+      (total, entry) => total + (entry.unknown ?? 0), 0);
   return [
     ["Cards loaded", data.cards],
     ["Units loaded", data.units],
@@ -481,7 +485,9 @@ function catalogRows(data) {
     ["Knowledge field statuses", statuses],
     ["Balance overrides", data.balance_override_count ?? 0],
     ["Missing primary fields", `${gaps.length} (${gaps.slice(0, 6).join(", ")}${gaps.length > 6 ? ", …" : ""})`],
+    ["Unknown unit/spell fields", `${unknownFieldCount(coverage.unit_fields)} / ${unknownFieldCount(coverage.spell_fields)}`],
     ["Unmodelled spells", Object.keys(data.unmodelled_spell_effects ?? {}).length],
+    ["Unmodelled card effects", Object.keys(data.unmodelled_card_effects ?? {}).length],
   ];
 }
 
@@ -499,8 +505,13 @@ function renderIntelligenceCatalog(data) {
     knowledge_coverage: data.knowledge_coverage,
     reference_only_cards: data.reference_only_cards,
     missing_primary_fields: data.missing_primary_fields,
+    not_applicable_primary_fields: data.not_applicable_primary_fields,
+    field_coverage: data.field_coverage,
+    field_gap_policy: data.field_gap_policy,
+    unknown_value_guard: data.unknown_value_guard,
     balance_override_examples: data.balance_override_examples,
     unmodelled_spell_effects: data.unmodelled_spell_effects,
+    unmodelled_card_effects: data.unmodelled_card_effects,
   }, null, 2);
 }
 

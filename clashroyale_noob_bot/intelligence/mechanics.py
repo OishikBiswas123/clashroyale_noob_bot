@@ -111,20 +111,18 @@ def speed_tiles_per_second(speed_units: float | None) -> float | None:
 
 
 def attack_spec_from(stats: UnitStats) -> AttackSpec:
-    reasons: list[str] = []
-    for name in ("damage", "hit_speed", "range_tiles"):
-        field_name = "range" if name == "range_tiles" else name
-        if getattr(stats, field_name) is None and not stats.building:
-            reasons.append(
-                f"{stats.card_key}/{stats.unit_key}: {field_name} unknown"
-            )
-    if stats.building and stats.damage == 0:
-        reasons.append(f"{stats.card_key}/{stats.unit_key}: no attack")
+    reasons = [
+        f"{stats.card_key}/{stats.unit_key}: {gap.field} unknown"
+        for gap in stats.field_gaps
+        if gap.status == "unknown"
+        and gap.field in ("damage", "hit_speed", "first_hit", "range")
+    ]
+    attacks = stats.attacks
     return AttackSpec(
-        damage=stats.damage,
-        hit_speed=stats.hit_speed,
-        first_hit=stats.first_hit,
-        range_tiles=stats.range,
+        damage=stats.damage if attacks else None,
+        hit_speed=stats.hit_speed if attacks else None,
+        first_hit=stats.first_hit if attacks else None,
+        range_tiles=stats.range if attacks else None,
         attacks_air=bool(stats.attacks_air),
         attacks_ground=bool(stats.attacks_ground),
         targets_only_buildings=bool(stats.targets_only_buildings),
