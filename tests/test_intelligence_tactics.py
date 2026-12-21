@@ -305,6 +305,83 @@ def test_air_restrictions_and_air_intercept_reason() -> None:
     )
 
 
+def test_kite_placement_stays_in_own_reach_outside_enemy_reach() -> None:
+    state = _combat_state(enemies=(_unit(Units.GIANT, 3, 15),))
+    assessment = assess_tactics(state, catalog=CATALOG, opponent_level=11)
+    assert assessment.threats
+    settings = TacticalSettings(max_placements=12)
+    placements = defensive_placements_for_card(
+        assessment,
+        card_info=CATALOG.card("archers"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal_placement_tiles(),
+        settings=settings,
+    )
+    kite = [p for p in placements if p.reason.startswith("tactical_kite")]
+    assert kite, "expected a kite placement for ranged archers vs a giant"
+    threat = assessment.threats[0]
+    archer_stats = CATALOG.unit_stats("archers", "archer", 11)
+    giant_stats = CATALOG.unit_stats("giant", "giant", 11)
+    own_reach = mechanics.effective_reach(
+        archer_stats.range or 0.0,
+        archer_stats.collision_radius or 0.0,
+        giant_stats.collision_radius or 0.5,
+    )
+    giant_reach = mechanics.effective_reach(
+        giant_stats.range or 0.0,
+        giant_stats.collision_radius or 0.0,
+        archer_stats.collision_radius or 0.0,
+    )
+    for item in kite:
+        point = tile_centre(item.tile_x, item.tile_y)
+        assert point[1] < threat.point[1] - 0.2
+        assert (
+            mechanics.distance_between(point, threat.point) <= own_reach + 1e-6
+        )
+        assert mechanics.distance_between(point, threat.point) > giant_reach
+
+
+def test_protect_support_placement_blocks_path_to_threatened_tower() -> None:
+    state = _combat_state(enemies=(_unit(Units.GIANT, 3, 15),))
+    assessment = assess_tactics(state, catalog=CATALOG, opponent_level=11)
+    assert assessment.threats
+    settings = TacticalSettings(max_placements=12)
+    placements = defensive_placements_for_card(
+        assessment,
+        card_info=CATALOG.card("knight"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal_placement_tiles(),
+        settings=settings,
+    )
+    protect = [
+        p for p in placements if p.reason.startswith("tactical_protect")
+    ]
+    assert protect, "expected a protect placement vs a tower threat"
+    threat = assessment.threats[0]
+    for item in protect:
+        point = tile_centre(item.tile_x, item.tile_y)
+        assert point[1] < threat.point[1] - 0.2
+        assert mechanics.distance_between(point, threat.point) <= 5.0
+
+
+def test_ground_only_tank_does_not_kite_air_threat() -> None:
+    state = _combat_state(enemies=(_unit(Units.MINION, 5, 18),))
+    assessment = assess_tactics(state, catalog=CATALOG, opponent_level=11)
+    assert assessment.threats[0].flying
+    settings = TacticalSettings(max_placements=12)
+    placements = tactical_placements_for_card(
+        assessment,
+        card_info=CATALOG.card("knight"),
+        catalog=CATALOG,
+        level=11,
+        legal_tiles=legal_placement_tiles(),
+        settings=settings,
+    )
+    assert not any(p.reason.startswith("tactical_kite") for p in placements)
+
+
 def test_damage_spell_candidates_aim_at_the_enemy_cluster() -> None:
     state = _combat_state(
         enemies=(

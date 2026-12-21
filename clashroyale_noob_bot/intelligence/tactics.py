@@ -1079,6 +1079,198 @@ def _intercept_candidates(
     ]
 
 
+def _kite_candidates(
+    assessment: TacticalAssessment,
+    *,
+    own_stats: UnitStats,
+    legal: set[tuple[int, int]],
+    settings: TacticalSettings,
+) -> list[PlacementCandidate]:
+    """Ranged placements that hit a threat while staying out of its reach.
+
+    A kite position is within the defender's attack reach of a target but
+    outside the target's attack reach, so the defender lands hits while the
+    target must walk in. Only generated for ranged defenders against threats
+    whose reach is known, so kiting safety is never guessed.
+    """
+    if not assessment.threats:
+        return []
+    can_air = bool(own_stats.attacks_air)
+    own_range = (
+        own_stats.range
+        if own_stats.attacks and own_stats.range is not None
+        else None
+    )
+    if own_range is None or own_range <= 0:
+        return []
+    if own_range < settings.ranged_min_range:
+        return []
+    own_radius = own_stats.collision_radius or 0.0
+
+    ranked: list[tuple[float, str, int, int]] = []
+    for threat in assessment.threats:
+        if not can_air and threat.flying:
+            continue
+        if threat.attack_range is None or threat.attack_range <= 0:
+            # Cannot confirm the enemy's reach; kiting safety would be a guess.
+            continue
+        target_radius = threat.collision_radius or 0.5
+        own_reach = mechanics.effective_reach(
+            own_range, own_radius, target_radius
+        )
+        target_reach = mechanics.effective_reach(
+            threat.attack_range, target_radius, own_radius
+        )
+        if own_reach <= target_reach + 1e-9:
+            # Defender cannot out-range the threat; kiting is not viable.
+            continue
+        # Stand near the edge of our reach, just outside the enemy's reach.
+        radius = min(
+            own_reach - 1e-6,
+            max(own_reach * 0.85, target_reach + 0.6),
+        )
+        if radius <= 0:
+            continue
+        threat_point = threat.point
+        for step in range(24):
+            angle = 2.0 * math.pi * step / 24.0
+            ring_x = threat_point[0] + radius * math.cos(angle)
+            ring_y = threat_point[1] + radius * math.sin(angle)
+            # Our side of the target: smaller y (enemy pushes upward).
+            if ring_y >= threat_point[1] - 0.25:
+                continue
+            for tile in _legal_near((ring_x, ring_y), legal, radius=0):
+                point = tile_centre(*tile)
+                distance = _distance(point, threat_point)
+                if distance > own_reach + 1e-9 or distance <= (
+                    target_reach + 1e-9
+                ):
+                    continue
+                others = [
+                    t for t in assessment.threats if t.index != threat.index
+                ]
+                min_safety = 10.0
+                for other in others:
+                    if not can_air and other.flying:
+                        continue
+                    other_reach = mechanics.effective_reach(
+                        other.attack_range or 0.0,
+                        other.collision_radius or 0.5,
+                        own_radius,
+                    )
+                    min_safety = min(
+                        min_safety,
+                        _distance(point, other.point) - other_reach,
+                    )
+                score = (
+                    0.9 * max(min_safety, -4.0)
+                    + 0.6 * (own_reach - distance)
+                    + 0.2 * min(threat_point[1] - point[1], 3.0)
+                )
+                reason = (
+                    f"tactical_kite_{threat.card_key}: outshoot {threat.card_key} "
+                    "while staying out of its reach"
+                )
+                ranked.append((score, reason, tile[0], tile[1]))
+    ranked.sort(key=lambda item: (-item[0], item[1], item[2], item[3]))
+    selected: list[tuple[int, float, str, int, int]] = []
+    used: set[tuple[int, int]] = set()
+    for order, (score, reason, x, y) in enumerate(ranked):
+        if (x, y) in used:
+            continue
+        used.add((x, y))
+        selected.append((order, score, reason, x, y))
+        if len(selected) >= settings.max_placements:
+            break
+    selected.sort(key=lambda item: item[0])
+    return [
+        PlacementCandidate(x, y, tile_centre(x, y), reason)
+        for _, _, reason, x, y in selected[: settings.max_placements]
+    ]
+
+
+def _protect_support_candidates(
+    assessment: TacticalAssessment,
+    *,
+    own_stats: UnitStats,
+    legal: set[tuple[int, int]],
+    settings: TacticalSettings,
+) -> list[PlacementCandidate]:
+    """Interpose the defender between a threatened tower and its nearest threat.
+
+    Body-blocks the push so the tower is shielded while the defender absorbs
+    the incoming units. Only placed between the threat and the tower it is
+    heading for, on our side of the threat.
+    """
+    if not assessment.threats:
+        return []
+    threats_by_tower: dict[str, list[EnemyThreat]] = {}
+    for threat in assessment.threats:
+        threats_by_tower.setdefault(threat.target_tower, []).append(threat)
+    own_radius = own_stats.collision_radius or 0.0
+
+    ranked: list[tuple[float, str, int, int]] = []
+    for tower_name, threats in threats_by_tower.items():
+        tower_point = TOWER_CENTRES.get(tower_name)
+        if tower_point is None:
+            continue
+        # The most damaging unit toward this tower leads the protect spot.
+        lead = max(threats, key=lambda t: t.estimated_tower_damage or 0.0)
+        threat_point = lead.point
+        direction_x = tower_point[0] - threat_point[0]
+        direction_y = tower_point[1] - threat_point[1]
+        length = math.hypot(direction_x, direction_y)
+        if length <= 1e-9:
+            continue
+        ux, uy = direction_x / length, direction_y / length
+        for distance in (2.0, 3.0, 4.0):
+            place_x = threat_point[0] + ux * distance
+            place_y = threat_point[1] + uy * distance
+            # Remain on our side of the threat (toward the ally baseline).
+            if place_y >= threat_point[1] - 0.25:
+                continue
+            for tile in _legal_near((place_x, place_y), legal, radius=1):
+                point = tile_centre(*tile)
+                if _distance(point, threat_point) > 5.0:
+                    continue
+                min_safety = 10.0
+                for other in threats:
+                    other_reach = mechanics.effective_reach(
+                        other.attack_range or 0.0,
+                        other.collision_radius or 0.5,
+                        own_radius,
+                    )
+                    min_safety = min(
+                        min_safety,
+                        _distance(point, other.point) - other_reach,
+                    )
+                score = (
+                    0.9 * max(min_safety, -4.0)
+                    + 0.5 * max(5.0 - _distance(point, threat_point), 0.0)
+                    + 0.3 * (lead.estimated_tower_damage or 0.0) / 100.0
+                )
+                reason = (
+                    f"tactical_protect_{tower_name}: block {lead.card_key} "
+                    "approaching the tower"
+                )
+                ranked.append((score, reason, tile[0], tile[1]))
+    ranked.sort(key=lambda item: (-item[0], item[1], item[2], item[3]))
+    selected: list[tuple[int, float, str, int, int]] = []
+    used: set[tuple[int, int]] = set()
+    for order, (score, reason, x, y) in enumerate(ranked):
+        if (x, y) in used:
+            continue
+        used.add((x, y))
+        selected.append((order, score, reason, x, y))
+        if len(selected) >= settings.max_placements:
+            break
+    selected.sort(key=lambda item: item[0])
+    return [
+        PlacementCandidate(x, y, tile_centre(x, y), reason)
+        for _, _, reason, x, y in selected[: settings.max_placements]
+    ]
+
+
 def _tank_behind_king_candidates(
     card_info: CardInfo,
     catalog: Catalog,
@@ -1195,6 +1387,17 @@ def defensive_placements_for_card(
     legal = set(legal_tiles)
     if not legal or max_placements < 1:
         return []
+    # The guaranteed fallback line tiles are reserved first so a long list of
+    # tactical proposals cannot crowd them out; the rest of the budget is
+    # shared across the defensive intents (intercept, kite, protect-support)
+    # so no single generator monopolises the candidate set.
+    line = [
+        placement
+        for placement in _defensive_line_candidates(assessment, legal=legal)
+        if (placement.tile_x, placement.tile_y) in legal
+    ]
+    reserved = min(len(line), max_placements)
+    primary_budget = max(0, max_placements - reserved)
     proposals: list[PlacementCandidate] = []
     if card_info.spell is not None:
         damage_spell = spell is not None and (
@@ -1252,24 +1455,35 @@ def defensive_placements_for_card(
             except CatalogError:
                 stats = None
             if stats is not None and include_tactical:
+                # Share the primary budget across the defensive intents so a
+                # single generator cannot crowd out kiting or protect-support
+                # placements when they are viable.
+                intent_budget = max(1, primary_budget // 3)
                 proposals.extend(
                     _intercept_candidates(
                         assessment,
                         own_stats=stats,
                         legal=legal,
                         settings=tactical,
-                    )
+                    )[:intent_budget]
                 )
-    # Reserve room for the guaranteed fallback line tiles so a long list of
-    # tactical intercepts cannot crowd them out when the budget is tight.
-    line = [
-        placement
-        for placement in _defensive_line_candidates(assessment, legal=legal)
-        if (placement.tile_x, placement.tile_y) in legal
-    ]
-    reserved = min(len(line), max_placements)
-    primary_budget = max(0, max_placements - reserved)
-    ordered = [*proposals[:primary_budget], *line, *proposals[primary_budget:]]
+                proposals.extend(
+                    _kite_candidates(
+                        assessment,
+                        own_stats=stats,
+                        legal=legal,
+                        settings=tactical,
+                    )[:intent_budget]
+                )
+                proposals.extend(
+                    _protect_support_candidates(
+                        assessment,
+                        own_stats=stats,
+                        legal=legal,
+                        settings=tactical,
+                    )[:intent_budget]
+                )
+    ordered = [*proposals, *line]
     seen: set[tuple[int, int]] = set()
     result: list[PlacementCandidate] = []
     for placement in ordered:
