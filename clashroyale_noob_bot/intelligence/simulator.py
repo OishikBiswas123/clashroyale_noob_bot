@@ -474,9 +474,20 @@ class _Simulation:
             resolved_card, unit_key, level
         )
         if unmodelled:
+            mechanic_gaps = [
+                gap.field
+                for gap in self.catalog.mechanic_gaps(
+                    resolved_card, level, unit_key=unit_key
+                )
+            ]
+            gap_note = (
+                f"; unknown parameters: {', '.join(mechanic_gaps)}"
+                if mechanic_gaps
+                else ""
+            )
             self.note(
                 f"{resolved_card}/{unit_key}: unmodelled mechanics "
-                f"({', '.join(unmodelled)})"
+                f"({', '.join(unmodelled)}){gap_note}"
             )
         if stats.one_shot:
             effect_note = ONE_SHOT_EFFECT_NOTES.get(unit_key)
@@ -620,6 +631,12 @@ class _Simulation:
             self.note(f"{cast.card_key}: {effect} not modelled")
         for effect in card.note_unmodelled_card_effects():
             self.note(f"{cast.card_key}: {effect} not modelled")
+        unquantified = self.catalog.mechanic_gaps(cast.card_key, cast.level)
+        if unquantified:
+            self.note(
+                f"{cast.card_key}: unquantified mechanics "
+                f"({', '.join(gap.field for gap in unquantified)})"
+            )
         deployable_units = [
             unit
             for unit in card.units

@@ -462,3 +462,29 @@ def test_auxiliary_death_entity_is_not_spawned_as_a_troop() -> None:
         if event.kind == "spawn" and event.detail.endswith("/bomb")
     ]
     assert spawned_bombs == []
+
+
+def test_simulator_reports_unquantified_mechanic_parameters() -> None:
+    scenario = Scenario(
+        allies=(_spawn(Side.ALLY, "battle_ram", "battle_ram", 9.0, 10.0),),
+        duration=0.5,
+    )
+    result = run_simulation(scenario)
+    assert any(
+        "unmodelled mechanics (Charge Damage)" in reason
+        and "unknown parameters: charge_trigger" in reason
+        for reason in result.incomplete_reasons
+    )
+
+    spell = Scenario(
+        spells=(
+            SpellCast(Side.ALLY, "giant_snowball", (9.0, 16.0), level=11),
+        ),
+        duration=0.2,
+    )
+    snow = run_simulation(spell)
+    assert any(
+        "giant_snowball: unquantified mechanics" in reason
+        and "slowdown_fraction" in reason
+        for reason in snow.incomplete_reasons
+    )

@@ -400,3 +400,118 @@ def test_field_coverage_and_inventory_report_are_consistent(
         source["status"] == "not_applicable"
         for source in report["provenance_sources"]
     )
+
+
+def test_mechanics_profile_reads_reference_values_and_provenance(
+    catalog: Catalog,
+) -> None:
+    wizard = catalog.mechanics_profile("electro_wizard", 11)
+    assert wizard.stun_duration == 0.5
+    assert wizard.spawn_damage == 192
+    assert wizard.range == 5
+    assert wizard.provenance["stun_duration"] == REFERENCE_PROVENANCE
+    assert wizard.provenance["spawn_damage"] == REFERENCE_PROVENANCE
+    assert wizard.raw_values["stun_duration"] == "0.5sec"
+    assert "spawn_damage" in wizard.known_fields
+    assert wizard.require_number("spawn_damage") == 192
+
+    dragon = catalog.mechanics_profile("electro_dragon", 11)
+    assert dragon.chain_targets == 3
+    assert dragon.stun_duration == 0.5
+    assert dragon.chain_unlimited is False
+    spirit = catalog.mechanics_profile("electro_spirit", 11)
+    assert spirit.chain_targets == 9
+
+    prince = catalog.mechanics_profile("prince", 11)
+    assert prince.charge_damage == 783
+    assert prince.require_number("charge_damage") == 783
+
+    knight = catalog.mechanics_profile("mega_knight", 11)
+    assert knight.spawn_damage == 430
+    assert knight.jump_damage == 537
+    assert knight.jump_range == (3.5, 5.0)
+    assert knight.require_range("jump_range") == (3.5, 5.0)
+
+    bandit = catalog.mechanics_profile("bandit", 11)
+    assert bandit.dash_damage == 389
+    assert bandit.dash_range == (3.5, 6.0)
+
+    freeze = catalog.mechanics_profile("freeze", 11)
+    assert freeze.freeze_duration == 3.5
+    assert freeze.radius == 3.0
+    assert catalog.mechanic_gaps("freeze", 11) == ()
+
+    ice_spirit = catalog.mechanics_profile("ice_spirit", 11)
+    assert ice_spirit.freeze_duration == 1.1
+
+
+def test_mechanics_profile_records_gaps_and_data_conflicts(
+    catalog: Catalog,
+) -> None:
+    def gap_fields(card: str) -> set[str]:
+        return {gap.field for gap in catalog.mechanic_gaps(card, 11)}
+
+    snowball = catalog.mechanics_profile("giant_snowball", 11)
+    assert snowball.slowdown_duration == 3.0
+    assert snowball.radius == 2.5
+    assert {
+        "slowdown_fraction",
+        "knockback_distance",
+        "projectile_speed",
+    } <= gap_fields("giant_snowball")
+
+    assert "slowdown_fraction" in gap_fields("ice_wizard")
+    assert {"charge_trigger"} <= gap_fields("prince")
+    assert "charge_trigger" in gap_fields("battle_ram")
+    assert {"chain_hop_range"} <= gap_fields("electro_dragon")
+    assert {"jump_travel_time", "jump_radius", "spawn_radius"} <= gap_fields(
+        "mega_knight"
+    )
+    assert "dash_travel_time" in gap_fields("bandit")
+    assert "projectile_speed" in gap_fields("executioner")
+    assert {
+        "spawn_radius",
+    } <= gap_fields("electro_wizard")
+
+    tombstone = catalog.mechanics_profile("tombstone", 11)
+    assert tombstone.spawn_interval == 4.0
+    assert any("legacy schedule 3.5s" in item for item in tombstone.conflicts)
+    hut = catalog.mechanics_profile("barbarian_hut", 11)
+    assert hut.spawn_interval == 15.0
+    assert any("legacy schedule 14s" in item for item in hut.conflicts)
+
+    with pytest.raises(
+        UnknownValueError, match="mechanic charge_trigger is unknown"
+    ):
+        catalog.mechanics_profile("prince", 11).require_number(
+            "charge_trigger"
+        )
+    with pytest.raises(UnknownValueError, match="use require_range"):
+        catalog.mechanics_profile("mega_knight", 11).require_number(
+            "jump_range"
+        )
+
+
+def test_mechanics_coverage_matches_profiles_and_inventory_report(
+    catalog: Catalog,
+) -> None:
+    coverage = catalog.mechanics_coverage(11)
+    counts = coverage["cards_with_mechanics"]
+    assert counts["stun_duration"] == 8
+    assert counts["freeze_duration"] == 2
+    assert counts["slowdown_duration"] == 2
+    assert counts["slowdown_fraction"] == 2
+    assert counts["spawn_damage"] == 3
+    assert counts["charge_damage"] == 4
+    assert counts["jump_damage"] == 1
+    assert counts["dash_damage"] == 2
+    assert counts["chain_targets"] == 2
+    assert counts["projectile_range"] == 1
+    assert counts["width"] == 2
+    gaps = coverage["mechanic_gaps"]
+    assert "electro_dragon" in gaps
+    assert "giant_snowball" in gaps
+    assert "mega_knight" in gaps
+    assert "prince" in gaps
+    assert set(coverage["conflicts"]) == {"barbarian_hut", "tombstone"}
+    assert catalog.inventory_report()["mechanics_coverage"] == coverage

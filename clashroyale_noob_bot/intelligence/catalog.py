@@ -8,6 +8,7 @@ unverified instead of presenting it as current game truth.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -66,6 +67,12 @@ _SECTION_OVERRIDES: dict[tuple[str, str], str] = {
 # Spell effects described in the reference text but not represented by its
 # structured numeric fields. The simulator lists these as limitations when
 # a spell is cast instead of pretending the effect happened.
+#
+# Mechanics that do have structured values (stun/freeze/slow durations,
+# charge/jump/dash/spawn damage, chain target counts, pierce width/range)
+# are exposed by ``Catalog.mechanics_profile`` and calculated by the
+# status-returning calculators in ``intelligence.mechanics``. The posts below
+# describe only what the entity simulator still does not apply per tick.
 UNMODELLED_SPELL_EFFECTS: dict[str, tuple[str, ...]] = {
     "barbarian_barrel": (
         (
@@ -142,6 +149,72 @@ REQUIRED_UNIT_FIELDS = (
 )
 ATTACK_FIELDS = ("damage", "hit_speed", "first_hit", "range")
 REQUIRED_SPELL_FIELDS = ("damage", "crown_tower_damage", "radius")
+
+# Reference mechanics that appear as static labels in the "raw_stats_text"
+# block of the base form (before the first evolution/alternate section).
+_MECHANIC_STATIC_LABELS: dict[str, str] = {
+    "stun_duration": "Stun Duration",
+    "freeze_duration": "Freeze Duration",
+    "slowdown_duration": "Slowdown Duration",
+    "slowdown_fraction": "Slowdown Enemies",
+    "projectile_range": "Projectile Range",
+    "jump_range": "Jump Range",
+    "dash_range": "Dash Range",
+    "knockback_range": "Knockback Range",
+    "chain_targets": "Chained Attacks",
+    "width": "Width",
+    "radius": "Radius",
+    "duration": "Duration",
+    "range": "Range",
+    "spawn_interval": "Spawn Speed",
+    "lifetime": "Lifetime",
+    "deploy_time": "Deploy Time",
+}
+
+# Reference mechanics stored as per-level columns in the base section table.
+_MECHANIC_LEVEL_LABELS: dict[str, str] = {
+    "spawn_damage": "Spawn Damage",
+    "charge_damage": "Charge Damage",
+    "jump_damage": "Jump Damage",
+    "dash_damage": "Dash Damage",
+}
+
+# Every field carried by MechanicsProfile (for coverage reports and tests).
+MECHANIC_FIELDS = (
+    "stun_duration",
+    "freeze_duration",
+    "slowdown_duration",
+    "slowdown_fraction",
+    "spawn_damage",
+    "charge_damage",
+    "jump_damage",
+    "dash_damage",
+    "projectile_range",
+    "jump_range",
+    "dash_range",
+    "knockback_range",
+    "chain_targets",
+    "width",
+    "radius",
+    "duration",
+    "range",
+    "spawn_interval",
+    "lifetime",
+    "deploy_time",
+)
+
+_RANGE_FIELDS = frozenset({"jump_range", "dash_range"})
+_SECOND_FIELDS = frozenset(
+    {
+        "stun_duration",
+        "freeze_duration",
+        "slowdown_duration",
+        "duration",
+        "spawn_interval",
+        "lifetime",
+        "deploy_time",
+    }
+)
 # Spells whose structured fields cannot be read as a flat area-damage hit.
 # Values are the reason category used by SpellStats.gap_for.
 SPELL_KINDS: dict[str, str] = {
@@ -631,6 +704,81 @@ class SpellStats:
 
 
 @dataclass(frozen=True)
+class MechanicsProfile:
+    """Structured special mechanics for one card (or unit) at one level.
+
+    Values come from the reference level table ("Spawn Damage",
+    "Charge Damage", ...) or the base reference text ("Stun Duration",
+    "Width", ...). Each known field records its provenance. Anything absent
+    stays ``None`` so a calculator returns an explicit unknown instead of
+    substituting zero.
+    """
+
+    card_key: str
+    unit_key: str | None
+    level: int
+    stun_duration: float | None = None
+    freeze_duration: float | None = None
+    slowdown_duration: float | None = None
+    # Positive magnitude of the speed reduction: -15% is stored as 0.15.
+    slowdown_fraction: float | None = None
+    spawn_damage: float | None = None
+    charge_damage: float | None = None
+    jump_damage: float | None = None
+    dash_damage: float | None = None
+    projectile_range: float | None = None
+    jump_range: tuple[float, float] | None = None
+    dash_range: tuple[float, float] | None = None
+    knockback_range: float | None = None
+    chain_targets: int | None = None
+    chain_unlimited: bool = False
+    width: float | None = None
+    radius: float | None = None
+    duration: float | None = None
+    range: float | None = None
+    spawn_interval: float | None = None
+    lifetime: float | None = None
+    deploy_time: float | None = None
+    raw_values: dict[str, str] = field(default_factory=dict)
+    provenance: dict[str, Provenance] = field(default_factory=dict)
+    conflicts: tuple[str, ...] = ()
+
+    @property
+    def known_fields(self) -> tuple[str, ...]:
+        known: list[str] = []
+        for name in MECHANIC_FIELDS:
+            if name == "chain_targets":
+                if self.chain_targets is not None or self.chain_unlimited:
+                    known.append(name)
+            elif getattr(self, name) is not None:
+                known.append(name)
+        return tuple(known)
+
+    def require_number(self, field_name: str) -> float:
+        if field_name in _RANGE_FIELDS:
+            raise UnknownValueError(
+                f"{self.card_key} level {self.level}: {field_name} is a "
+                "range; use require_range"
+            )
+        value = getattr(self, field_name, None)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise UnknownValueError(
+                f"{self.card_key} level {self.level}: mechanic "
+                f"{field_name} is unknown"
+            )
+        return float(value)
+
+    def require_range(self, field_name: str) -> tuple[float, float]:
+        value = getattr(self, field_name, None)
+        if not (isinstance(value, tuple) and len(value) == 2):
+            raise UnknownValueError(
+                f"{self.card_key} level {self.level}: mechanic "
+                f"{field_name} is unknown"
+            )
+        return (float(value[0]), float(value[1]))
+
+
+@dataclass(frozen=True)
 class Summon:
     unit_key: str
     count: int
@@ -723,6 +871,7 @@ class Catalog:
         )
         self._cards = self._build_cards()
         self._reference_sections = self._build_reference_sections()
+        self._reference_static = self._build_reference_static()
 
     def _build_cards(self) -> dict[str, CardInfo]:
         raw_cards = cast("dict[str, dict[str, object]]", self._game["cards"])
@@ -778,6 +927,56 @@ class Catalog:
                 sections[_normalise(section)] = levels
             result[card_key] = sections
         return result
+
+    def _build_reference_static(
+        self,
+    ) -> dict[str, dict[str, tuple[str, str]]]:
+        """card key -> engine mechanic field -> (label, raw value)."""
+        wanted = {
+            _normalise(label): field_name
+            for field_name, label in _MECHANIC_STATIC_LABELS.items()
+        }
+        raw_cards = cast(
+            "dict[str, dict[str, object]]", self._reference["cards"]
+        )
+        result: dict[str, dict[str, tuple[str, str]]] = {}
+        for card_key in raw_cards:
+            base = self.reference_base_text(card_key)
+            lines = base.splitlines()
+            found: dict[str, tuple[str, str]] = {}
+            for index, line in enumerate(lines[:-1]):
+                if not line or line[0].isspace():
+                    continue
+                label = line.strip()
+                field_name = wanted.get(_normalise(label))
+                if field_name is None:
+                    continue
+                next_line = lines[index + 1]
+                if not next_line.startswith((" ", "\t")):
+                    continue
+                value = next_line.strip()
+                if value:
+                    found[field_name] = (label, value)
+            result[card_key] = found
+        return result
+
+    def reference_base_text(self, card_key: str) -> str:
+        """Base-form reference text before evolutions/alternate sections."""
+        raw_cards = cast(
+            "dict[str, dict[str, object]]", self._reference["cards"]
+        )
+        record = raw_cards.get(card_key)
+        if not isinstance(record, dict):
+            return ""
+        text = record.get("raw_stats_text")
+        if not isinstance(text, str):
+            return ""
+        lines: list[str] = []
+        for line in text.splitlines():
+            if line.startswith(("【33†", "## ")):
+                break
+            lines.append(line)
+        return "\n".join(lines)
 
     @cached_property
     def game_units(self) -> dict[str, dict[str, object]]:
@@ -929,6 +1128,7 @@ class Catalog:
                 for key, gaps in primary_gaps.items()
             },
             "field_coverage": self.field_coverage(11),
+            "mechanics_coverage": self.mechanics_coverage(11),
             "unknown_value_guard": {
                 "exception": "UnknownValueError",
                 "methods": [
@@ -1511,6 +1711,294 @@ class Catalog:
             provenance=provenance,
         )
 
+    def mechanics_profile(
+        self, card_key: str, level: int = 11, *, unit_key: str | None = None
+    ) -> MechanicsProfile:
+        """Special mechanics for a card (or one of its units) at a level.
+
+        Static labels (Stun Duration, Width, ...) come from the base
+        reference text; per-level columns (Spawn Damage, Charge Damage,
+        ...) come from the reference table row. Missing values stay None.
+        """
+        self._check_level(level)
+        card = self.card(card_key)
+        resolved_unit: str | None = None
+        stats: UnitStats | None = None
+        if card.card_type == "spell":
+            if unit_key is not None:
+                if unit_key not in card.units:
+                    raise CatalogError(
+                        f"Card {card_key!r} does not deploy unit {unit_key!r}"
+                    )
+                resolved_unit = unit_key
+                stats = self.unit_stats(card_key, unit_key, level)
+            row = self._spell_row(card_key, level)
+        else:
+            resolved_unit = unit_key or card.primary_unit
+            if resolved_unit is None or resolved_unit not in card.units:
+                raise CatalogError(
+                    f"Card {card_key!r} does not deploy unit {resolved_unit!r}"
+                )
+            stats = self.unit_stats(card_key, resolved_unit, level)
+            row = self._reference_row(card_key, resolved_unit, level)
+
+        values: dict[str, object] = dict.fromkeys(MECHANIC_FIELDS)
+        values["chain_unlimited"] = False
+        provenance: dict[str, Provenance] = {}
+        raw_values: dict[str, str] = {}
+        conflicts: list[str] = []
+        static = self._reference_static.get(card_key, {})
+        for field_name, (_label, raw) in static.items():
+            parsed: object | None
+            if field_name in _SECOND_FIELDS:
+                parsed = _parse_seconds(raw)
+            elif field_name in _RANGE_FIELDS:
+                parsed = _parse_range(raw)
+            elif field_name == "slowdown_fraction":
+                parsed = _parse_percent_fraction(raw)
+            elif field_name == "chain_targets":
+                if raw.strip().lower() == "infinite":
+                    values["chain_unlimited"] = True
+                    provenance["chain_unlimited"] = REFERENCE_PROVENANCE
+                    raw_values["chain_unlimited"] = raw
+                    continue
+                number = _parse_plain_number(raw)
+                parsed = int(number) if number is not None else None
+            else:
+                parsed = _parse_plain_number(raw)
+            if parsed is not None:
+                values[field_name] = parsed
+                provenance[field_name] = REFERENCE_PROVENANCE
+                raw_values[field_name] = raw
+
+        if row is not None:
+            for field_name, label in _MECHANIC_LEVEL_LABELS.items():
+                entry = row.get(label)
+                number = _reference_number(entry)
+                if number is None:
+                    continue
+                values[field_name] = number
+                provenance[field_name] = REFERENCE_PROVENANCE
+                if isinstance(entry, dict):
+                    raw_values[field_name] = str(entry.get("raw", number))
+                else:
+                    raw_values[field_name] = str(entry)
+
+        spell_raw = card.spell if isinstance(card.spell, dict) else None
+        if spell_raw is not None and values["radius"] is None:
+            legacy_radius = spell_raw.get("radius")
+            if isinstance(legacy_radius, (int, float)) and not isinstance(
+                legacy_radius, bool
+            ):
+                values["radius"] = float(legacy_radius)
+                provenance["radius"] = LEGACY_PROVENANCE
+
+        legacy_interval: float | None = None
+        if stats is not None:
+            if stats.spawns:
+                legacy_interval = stats.spawns[0].interval
+                if (
+                    legacy_interval is not None
+                    and values["spawn_interval"] is None
+                ):
+                    values["spawn_interval"] = float(legacy_interval)
+                    provenance["spawn_interval"] = LEGACY_PROVENANCE
+            for field_name, legacy_value in (
+                ("lifetime", stats.lifetime),
+                ("deploy_time", stats.deploy_time),
+            ):
+                if legacy_value is None:
+                    continue
+                reference_value = cast("float | None", values[field_name])
+                if reference_value is None:
+                    values[field_name] = float(legacy_value)
+                    provenance[field_name] = LEGACY_PROVENANCE
+                elif abs(reference_value - float(legacy_value)) > 1e-6:
+                    conflicts.append(
+                        f"{field_name}: reference {reference_value:g} vs "
+                        f"legacy {float(legacy_value):g}"
+                    )
+            reference_interval = cast("float | None", values["spawn_interval"])
+            if (
+                legacy_interval is not None
+                and reference_interval is not None
+                and provenance.get("spawn_interval") is REFERENCE_PROVENANCE
+                and abs(reference_interval - float(legacy_interval)) > 1e-6
+            ):
+                conflicts.append(
+                    f"spawn_interval: reference {reference_interval:g}s vs "
+                    f"legacy schedule {float(legacy_interval):g}s"
+                )
+
+        return MechanicsProfile(
+            card_key=card_key,
+            unit_key=resolved_unit,
+            level=level,
+            stun_duration=_as_float(values["stun_duration"]),
+            freeze_duration=_as_float(values["freeze_duration"]),
+            slowdown_duration=_as_float(values["slowdown_duration"]),
+            slowdown_fraction=_as_float(values["slowdown_fraction"]),
+            spawn_damage=_as_float(values["spawn_damage"]),
+            charge_damage=_as_float(values["charge_damage"]),
+            jump_damage=_as_float(values["jump_damage"]),
+            dash_damage=_as_float(values["dash_damage"]),
+            projectile_range=_as_float(values["projectile_range"]),
+            jump_range=_as_range(values["jump_range"]),
+            dash_range=_as_range(values["dash_range"]),
+            knockback_range=_as_float(values["knockback_range"]),
+            chain_targets=_optional_int(values["chain_targets"]),
+            chain_unlimited=bool(values["chain_unlimited"]),
+            width=_as_float(values["width"]),
+            radius=_as_float(values["radius"]),
+            duration=_as_float(values["duration"]),
+            range=_as_float(values["range"]),
+            spawn_interval=_as_float(values["spawn_interval"]),
+            lifetime=_as_float(values["lifetime"]),
+            deploy_time=_as_float(values["deploy_time"]),
+            raw_values=raw_values,
+            provenance=provenance,
+            conflicts=tuple(conflicts),
+        )
+
+    def mechanic_gaps(
+        self, card_key: str, level: int = 11, *, unit_key: str | None = None
+    ) -> tuple[FieldGap, ...]:
+        """Mechanics that the reference implies but does not quantify.
+
+        These are genuine unknowns, not zeroes: the reference text names
+        the effect (slow, knockback, charge, ...) but publishes no value for
+        the missing parameter.
+        """
+        self._check_level(level)
+        card = self.card(card_key)
+        profile = self.mechanics_profile(card_key, level, unit_key=unit_key)
+        gaps: list[FieldGap] = []
+        if (
+            profile.slowdown_duration is not None
+            and profile.slowdown_fraction is None
+        ):
+            gaps.append(
+                FieldGap(
+                    "slowdown_fraction",
+                    "unknown",
+                    "slow effect present in the reference text (Slowdown "
+                    "Duration) but the slowdown percentage is not published",
+                )
+            )
+        if profile.spawn_damage is not None:
+            gaps.append(
+                FieldGap(
+                    "spawn_radius",
+                    "unknown",
+                    "spawn damage is published but the radius of the "
+                    "deployment hit is not",
+                )
+            )
+        if profile.charge_damage is not None:
+            gaps.append(
+                FieldGap(
+                    "charge_trigger",
+                    "unknown",
+                    "charge damage is published but the distance or time "
+                    "needed to become charge-ready is not",
+                )
+            )
+        if profile.chain_targets is not None or profile.chain_unlimited:
+            gaps.append(
+                FieldGap(
+                    "chain_hop_range",
+                    "unknown",
+                    "number of chained targets is published but the hop "
+                    "range is not",
+                )
+            )
+        if profile.jump_damage is not None or profile.jump_range is not None:
+            gaps.append(
+                FieldGap(
+                    "jump_travel_time",
+                    "unknown",
+                    "jump range and damage are published but the jump "
+                    "travel time is not",
+                )
+            )
+        if profile.jump_damage is not None:
+            gaps.append(
+                FieldGap(
+                    "jump_radius",
+                    "unknown",
+                    "jump damage is published but the splash radius of the "
+                    "landing hit is not",
+                )
+            )
+        if profile.dash_damage is not None or profile.dash_range is not None:
+            gaps.append(
+                FieldGap(
+                    "dash_travel_time",
+                    "unknown",
+                    "dash damage and range are published but the dash "
+                    "duration/invulnerability window is not",
+                )
+            )
+        base_text = self.reference_base_text(card_key).lower()
+        mentions_knockback = re.search(
+            r"\bknock(?:ed)?\s+back\b|\bknockback\b", base_text
+        )
+        if mentions_knockback and profile.knockback_range is None:
+            gaps.append(
+                FieldGap(
+                    "knockback_distance",
+                    "unknown",
+                    "description states knockback but no knockback "
+                    "distance or speed is published",
+                )
+            )
+        stats: UnitStats | None = None
+        if unit_key is not None:
+            if unit_key in card.units:
+                stats = self.unit_stats(card_key, unit_key, level)
+        elif card.card_type != "spell" and card.primary_unit is not None:
+            stats = self.unit_stats(card_key, card.primary_unit, level)
+        legacy_projectile = any(
+            bool(self.game_units.get(unit, {}).get("projectile"))
+            for unit in card.units
+        )
+        if (
+            profile.projectile_range is not None
+            or legacy_projectile
+            or (stats is not None and bool(stats.projectile))
+        ):
+            gaps.append(
+                FieldGap(
+                    "projectile_speed",
+                    "unknown",
+                    "projectile travel range is known but projectile speed "
+                    "is not published in either data source",
+                )
+            )
+        return tuple(gaps)
+
+    def mechanics_coverage(self, level: int = 11) -> dict[str, object]:
+        """Which cards publish each special mechanic, and remaining gaps."""
+        self._check_level(level)
+        counts: Counter[str] = Counter()
+        gap_cards: dict[str, list[dict[str, str]]] = {}
+        conflict_cards: dict[str, list[str]] = {}
+        for key in self.card_keys:
+            profile = self.mechanics_profile(key, level)
+            for name in profile.known_fields:
+                counts[name] += 1
+            gaps = self.mechanic_gaps(key, level)
+            if gaps:
+                gap_cards[key] = [gap.to_dict() for gap in gaps]
+            if profile.conflicts:
+                conflict_cards[key] = list(profile.conflicts)
+        return {
+            "level": level,
+            "cards_with_mechanics": dict(sorted(counts.items())),
+            "mechanic_gaps": gap_cards,
+            "conflicts": conflict_cards,
+        }
+
     def tower_stats(self, kind: str, level: int) -> TowerStats:
         self._check_level(level)
         towers = cast("dict[str, dict[str, object]]", self._game["towers"])
@@ -1551,6 +2039,59 @@ def _collect_statuses(value: object, counts: Counter[str]) -> None:
     elif isinstance(value, list):
         for item in value:
             _collect_statuses(item, counts)
+
+
+_SECONDS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*sec\b")
+_MINUTES_RE = re.compile(r"(\d+)\s*min(?:\s+(\d+(?:\.\d+)?)\s*sec)?")
+_RANGE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[\u2013\u2014-]\s*(\d+(?:\.\d+)?)")
+_PERCENT_RE = re.compile(r"(-?\+?\d+(?:\.\d+)?)\s*%")
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+_SINGLE_NUMBER_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*$")
+
+
+def _parse_seconds(raw: str) -> float | None:
+    minutes = _MINUTES_RE.search(raw)
+    if minutes is not None:
+        seconds = float(minutes.group(2) or 0.0)
+        return int(minutes.group(1)) * 60 + seconds
+    match = _SECONDS_RE.search(raw)
+    if match is not None:
+        return float(match.group(1))
+    return None
+
+
+def _parse_range(raw: str) -> tuple[float, float] | None:
+    match = _RANGE_RE.search(raw)
+    if match is not None:
+        low, high = float(match.group(1)), float(match.group(2))
+        return (low, high) if low <= high else (high, low)
+    single = _SINGLE_NUMBER_RE.match(raw)
+    if single is not None:
+        return (0.0, float(single.group(1)))
+    return None
+
+
+def _parse_percent_fraction(raw: str) -> float | None:
+    match = _PERCENT_RE.search(raw)
+    if match is None:
+        return None
+    fraction = abs(float(match.group(1))) / 100.0
+    if not 0.0 < fraction < 1.0:
+        return None
+    return fraction
+
+
+def _parse_plain_number(raw: str) -> float | None:
+    match = _NUMBER_RE.search(raw)
+    if match is None:
+        return None
+    return float(match.group(0))
+
+
+def _as_range(value: object) -> tuple[float, float] | None:
+    if isinstance(value, tuple) and len(value) == 2:
+        return (float(value[0]), float(value[1]))
+    return None
 
 
 def _reference_number(value: object) -> float | None:
@@ -1622,6 +2163,7 @@ __all__ = [
     "ATTACK_FIELDS",
     "BALANCE_PROVENANCE",
     "LEGACY_PROVENANCE",
+    "MECHANIC_FIELDS",
     "NOT_APPLICABLE_PROVENANCE",
     "REFERENCE_PROVENANCE",
     "REQUIRED_UNIT_FIELDS",
@@ -1633,6 +2175,7 @@ __all__ = [
     "Catalog",
     "CatalogError",
     "FieldGap",
+    "MechanicsProfile",
     "Provenance",
     "SpawnSchedule",
     "SpellStats",
