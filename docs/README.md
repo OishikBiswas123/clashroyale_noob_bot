@@ -19,6 +19,7 @@ The bot doesn't update itself: to get a newer version, see [Updating](bot-instal
 
 - **[Bot Development Tutorial](bot-development.md)**: write actions for your deck.
 - **[Bot State](bot-state.md)**: how the detectors turn a screenshot into the game state.
+- **[Intelligence Layer](intelligence.md)**: calculation-driven decisions, defense-first gate, endgame, tower sacrifice, validation harness and dashboard.
 
 ## Help
 
