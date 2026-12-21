@@ -47,6 +47,7 @@ from clashroyale_noob_bot.intelligence.simulator import (
     run_simulation,
 )
 from clashroyale_noob_bot.intelligence.tactics import (
+    EnemyThreat,
     TacticalAssessment,
     TacticalSettings,
     assess_tactics,
@@ -420,6 +421,173 @@ class OpponentSettings:
 
 
 @dataclass(frozen=True)
+class EndGameSettings:
+    """Explicit, tunable thresholds for endgame and tower-sacrifice logic.
+
+    Endgame begins when the battle timer shows ``endgame_start_seconds`` or
+    less left, or whenever the battle is in overtime. In endgame, tower
+    damage on both sides is valued more (there is little time to recover),
+    and the defense threshold is eased when we are behind on tower HP and
+    tightened when we are ahead.
+
+    Tower sacrifice: letting a princess tower die is only evaluated once
+    ``sacrifice_min_elapsed_seconds`` has passed (never in the opening). It is
+    accepted only when the counter-play, bought with the elixir not spent on
+    defense, either secures a king-tower trade or saves more total ally tower
+    HP elsewhere than the sacrificed tower is worth. All values are
+    heuristics, not game data, and are reported with every decision.
+    """
+
+    enabled: bool = True
+    # Seconds left on the battle timer that count as endgame. Overtime always
+    # counts as endgame regardless of time left.
+    endgame_start_seconds: float = 60.0
+    # In endgame or overtime, multiply both enemy-tower-damage and
+    # saving-our-tower terms by this factor.
+    endgame_damage_multiplier: float = 1.5
+    # Tower-HP lead (ours minus enemy's) as a fraction of max princess HP
+    # below which we play more aggressively (lower defense threshold).
+    behind_threshold_fraction: float = 0.0
+    # Above this fraction of max princess HP we play more conservatively
+    # (raise the defense threshold).
+    ahead_threshold_fraction: float = 0.25
+    # Scale the non-urgent defense threshold when behind / ahead on tower HP.
+    behind_defense_factor: float = 0.75
+    ahead_defense_factor: float = 1.25
+    # Never evaluate sacrificing a princess tower before this many seconds
+    # have elapsed in the battle.
+    sacrifice_min_elapsed_seconds: float = 60.0
+    # Allow sacrificing a princess to trade for an enemy king tower.
+    sacrifice_king_trade: bool = True
+    # Allow sacrificing a princess when the counter-play saves more total
+    # ally tower HP elsewhere on our side.
+    sacrifice_save_elsewhere: bool = True
+    # Minimum net tower HP gained (saved elsewhere minus sacrificed) required
+    # to accept a sacrifice.
+    sacrifice_min_net_hp: float = 1000.0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ValueError("endgame.enabled must be true or false")
+        if not math.isfinite(self.endgame_start_seconds) or (
+            self.endgame_start_seconds < 0
+        ):
+            raise ValueError("endgame.endgame_start_seconds must be >= 0")
+        if not math.isfinite(self.endgame_damage_multiplier) or (
+            self.endgame_damage_multiplier <= 0
+        ):
+            raise ValueError(
+                "endgame.endgame_damage_multiplier must be positive"
+            )
+        for name in (
+            "behind_threshold_fraction",
+            "ahead_threshold_fraction",
+        ):
+            value = getattr(self, name)
+            if not math.isfinite(value) or not (0 <= value <= 1):
+                raise ValueError(f"endgame.{name} must be between 0 and 1")
+        if self.ahead_threshold_fraction < self.behind_threshold_fraction:
+            raise ValueError(
+                "endgame.ahead_threshold_fraction must not be below "
+                "endgame.behind_threshold_fraction"
+            )
+        if not math.isfinite(self.behind_defense_factor) or (
+            self.behind_defense_factor <= 0
+        ):
+            raise ValueError("endgame.behind_defense_factor must be positive")
+        if not math.isfinite(self.ahead_defense_factor) or (
+            self.ahead_defense_factor <= 0
+        ):
+            raise ValueError("endgame.ahead_defense_factor must be positive")
+        if not math.isfinite(self.sacrifice_min_elapsed_seconds) or (
+            self.sacrifice_min_elapsed_seconds < 0
+        ):
+            raise ValueError(
+                "endgame.sacrifice_min_elapsed_seconds must be >= 0"
+            )
+        if not isinstance(self.sacrifice_king_trade, bool) or not isinstance(
+            self.sacrifice_save_elsewhere, bool
+        ):
+            raise ValueError(
+                "endgame.sacrifice_king_trade and sacrifice_save_elsewhere "
+                "must be true or false"
+            )
+        if not math.isfinite(self.sacrifice_min_net_hp) or (
+            self.sacrifice_min_net_hp < 0
+        ):
+            raise ValueError("endgame.sacrifice_min_net_hp must be >= 0")
+
+    @classmethod
+    def from_dict(cls, values: Mapping[str, object]) -> EndGameSettings:
+        def number(name: str, default: float) -> float:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"EndGame setting {name} must be a number")
+            return float(raw)
+
+        def flag(name: str, default: bool) -> bool:
+            raw = values.get(name, default)
+            if not isinstance(raw, bool):
+                raise ValueError(
+                    f"EndGame setting {name} must be true or false"
+                )
+            return bool(raw)
+
+        return cls(
+            enabled=flag("enabled", True),
+            endgame_start_seconds=number("endgame_start_seconds", 60.0),
+            endgame_damage_multiplier=number("endgame_damage_multiplier", 1.5),
+            behind_threshold_fraction=number("behind_threshold_fraction", 0.0),
+            ahead_threshold_fraction=number("ahead_threshold_fraction", 0.25),
+            behind_defense_factor=number("behind_defense_factor", 0.75),
+            ahead_defense_factor=number("ahead_defense_factor", 1.25),
+            sacrifice_min_elapsed_seconds=number(
+                "sacrifice_min_elapsed_seconds", 60.0
+            ),
+            sacrifice_king_trade=flag("sacrifice_king_trade", True),
+            sacrifice_save_elsewhere=flag("sacrifice_save_elsewhere", True),
+            sacrifice_min_net_hp=number("sacrifice_min_net_hp", 1000.0),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "endgame_start_seconds": self.endgame_start_seconds,
+            "endgame_damage_multiplier": self.endgame_damage_multiplier,
+            "behind_threshold_fraction": self.behind_threshold_fraction,
+            "ahead_threshold_fraction": self.ahead_threshold_fraction,
+            "behind_defense_factor": self.behind_defense_factor,
+            "ahead_defense_factor": self.ahead_defense_factor,
+            "sacrifice_min_elapsed_seconds": self.sacrifice_min_elapsed_seconds,
+            "sacrifice_king_trade": self.sacrifice_king_trade,
+            "sacrifice_save_elsewhere": self.sacrifice_save_elsewhere,
+            "sacrifice_min_net_hp": self.sacrifice_min_net_hp,
+        }
+
+
+@dataclass(frozen=True)
+class EndGameAssessment:
+    """The endgame state used to adjust scoring, defense and sacrifice."""
+
+    time_left: float | None
+    elapsed: float | None
+    in_overtime: bool
+    in_endgame: bool
+    elixir_phase: str | None
+    seconds_per_elixir: float | None
+    ally_total_hp: float
+    enemy_total_hp: float
+    tower_hp_lead: float
+    tower_hp_lead_fraction: float
+    behind: bool
+    ahead: bool
+    damage_multiplier: float
+    defense_factor: float
+    assumptions: tuple[str, ...] = ()
+    limitations: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class StrategySettings:
     own_level: int = 11
     opponent_level: int = 11
@@ -436,6 +604,7 @@ class StrategySettings:
     macro: MacroSettings = field(default_factory=MacroSettings)
     defense: DefenseSettings = field(default_factory=DefenseSettings)
     opponent: OpponentSettings = field(default_factory=OpponentSettings)
+    endgame: EndGameSettings = field(default_factory=EndGameSettings)
 
     def __post_init__(self) -> None:
         for name in ("own_level", "opponent_level", "tower_level"):
@@ -502,6 +671,9 @@ class StrategySettings:
         raw_opponent = values.get("opponent", {})
         if not isinstance(raw_opponent, Mapping):
             raise ValueError("Strategy setting opponent must be a mapping")
+        raw_endgame = values.get("endgame", {})
+        if not isinstance(raw_endgame, Mapping):
+            raise ValueError("Strategy setting endgame must be a mapping")
         tactical_raw = values.get("tactical", True)
         planning_raw = values.get("planning", True)
         if not isinstance(tactical_raw, bool) or not isinstance(
@@ -537,6 +709,7 @@ class StrategySettings:
             macro=MacroSettings.from_dict(raw_macro),
             defense=DefenseSettings.from_dict(raw_defense),
             opponent=OpponentSettings.from_dict(raw_opponent),
+            endgame=EndGameSettings.from_dict(raw_endgame),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -556,6 +729,7 @@ class StrategySettings:
             "macro": self.macro.to_dict(),
             "defense": self.defense.to_dict(),
             "opponent": self.opponent.to_dict(),
+            "endgame": self.endgame.to_dict(),
         }
 
 
@@ -802,6 +976,8 @@ class DecisionRecord:
     macro_competitor: dict[str, object] = field(default_factory=dict)
     defense: dict[str, object] = field(default_factory=dict)
     opponent: dict[str, object] = field(default_factory=dict)
+    endgame: dict[str, object] = field(default_factory=dict)
+    sacrifice: dict[str, object] = field(default_factory=dict)
 
     @property
     def chosen_card(self) -> str | None:
@@ -850,6 +1026,8 @@ class DecisionRecord:
             "tactics": self.tactics,
             "defense": self.defense,
             "opponent": self.opponent,
+            "endgame": self.endgame,
+            "sacrifice": self.sacrifice,
             "no_op": self.no_op.to_dict(),
             "candidates": [item.to_dict() for item in self.candidates],
             "horizon": self.horizon,
@@ -1386,6 +1564,330 @@ def _defense_record(
     )
 
 
+def _assess_endgame(
+    state: State,
+    economy: BattleEconomy | None,
+    settings: StrategySettings,
+) -> EndGameAssessment:
+    """Assess the endgame state: time left, elixir phase, tower-HP lead.
+
+    Endgame begins when the battle timer shows ``endgame_start_seconds`` or
+    less left, or whenever the battle is in overtime. The tower-HP lead
+    (ours minus the enemy's) drives whether we play ahead (conservative) or
+    behind (aggressive).
+    """
+    endgame = settings.endgame
+    assumptions: list[str] = []
+    limitations: list[str] = []
+    time_left = state.timer.time_left
+    time_left_known = not math.isinf(time_left)
+    in_overtime = bool(state.timer.overtime)
+    if economy is not None and economy.in_battle:
+        elapsed = economy.model_elapsed
+    else:
+        elapsed = game_data.seconds_since_start(state.timer)
+    if elapsed is None:
+        elapsed = 0.0
+    in_endgame = in_overtime or (
+        time_left_known and time_left <= endgame.endgame_start_seconds + 1e-9
+    )
+    model = (
+        economy.model
+        if (economy is not None and economy.in_battle)
+        else ElixirModel.from_game_data()
+    )
+    phase = model.phase_at(elapsed)
+    elixir_phase = f"{phase.start:g}-{phase.end:g}s"
+    seconds_per_elixir = phase.seconds_per_elixir
+    princess_max_hp = float(
+        game_data.tower_hitpoints("princess", settings.tower_level) or 0.0
+    )
+    ally_total = 0.0
+    enemy_total = 0.0
+    unknown_towers: list[str] = []
+    for name, tower in state.towers.items():
+        kind = _tower_kind(name)
+        side = TOWER_SIDES.get(name, "?")
+        max_hp = float(
+            game_data.tower_hitpoints(kind, settings.tower_level) or 0.0
+        )
+        if math.isinf(tower.hp) or tower.hp <= 0:
+            hp = max_hp
+            if math.isinf(tower.hp):
+                unknown_towers.append(name)
+        else:
+            hp = float(tower.hp)
+        if side == "ally":
+            ally_total += hp
+        elif side == "enemy":
+            enemy_total += hp
+    lead = ally_total - enemy_total
+    lead_fraction = lead / princess_max_hp if princess_max_hp > 0 else 0.0
+    behind = lead_fraction < endgame.behind_threshold_fraction
+    ahead = lead_fraction > endgame.ahead_threshold_fraction
+    damage_multiplier = (
+        endgame.endgame_damage_multiplier if in_endgame else 1.0
+    )
+    if behind:
+        defense_factor = endgame.behind_defense_factor
+    elif ahead:
+        defense_factor = endgame.ahead_defense_factor
+    else:
+        defense_factor = 1.0
+    if time_left_known:
+        assumptions.append(
+            f"Battle timer reads {time_left:.1f}s left "
+            f"{'(overtime)' if in_overtime else ''}; endgame "
+            f"{'has started' if in_endgame else 'has not started'} at "
+            f"{endgame.endgame_start_seconds:g}s left."
+        )
+    else:
+        limitations.append(
+            "Battle timer not yet read; endgame phase and the tower-sacrifice "
+            "time guard cannot use time left."
+        )
+    if unknown_towers:
+        limitations.append(
+            "Tower HP not read for " + ", ".join(unknown_towers) + "; "
+            "assumed full HP at the assumed tower level."
+        )
+    assumptions.append(
+        f"Elixir phase {elixir_phase} ({seconds_per_elixir:.2f}s per elixir); "
+        "phase rates are the shipped game-data model."
+    )
+    return EndGameAssessment(
+        time_left=time_left if time_left_known else None,
+        elapsed=elapsed,
+        in_overtime=in_overtime,
+        in_endgame=in_endgame,
+        elixir_phase=elixir_phase,
+        seconds_per_elixir=seconds_per_elixir,
+        ally_total_hp=ally_total,
+        enemy_total_hp=enemy_total,
+        tower_hp_lead=lead,
+        tower_hp_lead_fraction=lead_fraction,
+        behind=behind,
+        ahead=ahead,
+        damage_multiplier=damage_multiplier,
+        defense_factor=defense_factor,
+        assumptions=tuple(assumptions),
+        limitations=tuple(limitations),
+    )
+
+
+def _endgame_weights(
+    weights: StrategyWeights, damage_multiplier: float
+) -> StrategyWeights:
+    """Return weights with tower-damage terms scaled for the endgame.
+
+    In endgame or overtime both finishing an enemy tower and saving one of
+    our own are worth more, so both the enemy-tower-damage reward and the
+    ally-tower-damage penalty are scaled by ``damage_multiplier``.
+    """
+    if abs(damage_multiplier - 1.0) < 1e-9:
+        return weights
+    return replace(
+        weights,
+        enemy_tower_damage=weights.enemy_tower_damage * damage_multiplier,
+        ally_tower_damage=weights.ally_tower_damage * damage_multiplier,
+    )
+
+
+def _tower_would_die(
+    state: State,
+    threat: EnemyThreat,
+    horizon: float,
+    settings: StrategySettings,
+) -> bool:
+    """Whether ``threat``'s projected damage would kill its target tower."""
+    tower = getattr(state.towers, threat.target_tower, None)
+    if tower is None or math.isinf(tower.hp) or tower.hp <= 0:
+        return False
+    tower_hp = float(tower.hp)
+    projected: float | None = None
+    if (
+        threat.eta_to_tower is not None
+        and threat.eta_to_tower <= horizon + 1e-9
+    ):
+        if threat.one_shot:
+            projected = (
+                threat.single_hit_damage or threat.estimated_tower_damage
+            )
+        elif threat.dps is not None:
+            projected = threat.dps * max(0.0, horizon - threat.eta_to_tower)
+        if threat.estimated_tower_damage is not None:
+            if threat.one_shot:
+                projected = threat.estimated_tower_damage
+            else:
+                projected = max(
+                    projected or 0.0, threat.estimated_tower_damage
+                )
+    return (
+        projected is not None and tower_hp > 0 and projected >= tower_hp - 1e-9
+    )
+
+
+def _evaluate_tower_sacrifice(
+    state: State,
+    assessment: TacticalAssessment,
+    endgame: EndGameAssessment,
+    settings: StrategySettings,
+    ranked: Sequence[CandidateRecord],
+    baseline_outcome: dict[str, float],
+) -> tuple[dict[str, object], bool, tuple[str, ...], tuple[str, ...]]:
+    """Decide whether to sacrifice a threatened princess tower in endgame.
+
+    A sacrifice is only considered once ``sacrifice_min_elapsed_seconds`` has
+    elapsed (never in the opening) and we are in endgame. It is accepted only
+    when the counter-play, bought with the elixir not spent on defense,
+    either secures a king-tower trade or saves more total ally tower HP
+    elsewhere than the sacrificed princess is worth.
+
+    Returns (sacrifice_record, accepted, assumptions, limitations).
+    """
+    sacrifice = settings.endgame
+    record: dict[str, object] = {
+        "enabled": sacrifice.enabled,
+        "considered": False,
+        "accepted": False,
+        "tower": None,
+        "hp_sacrificed": 0.0,
+        "elixir_kept": float(state.elixir),
+        "counter_play": None,
+        "enemy_king_destroyed": False,
+        "ally_tower_saved_elsewhere": 0.0,
+        "reason": "",
+    }
+    assumptions: list[str] = []
+    limitations: list[str] = []
+    if not sacrifice.enabled:
+        record["reason"] = "Tower sacrifice is disabled."
+        return record, False, tuple(assumptions), tuple(limitations)
+    if (
+        endgame.elapsed is None
+        or endgame.elapsed < sacrifice.sacrifice_min_elapsed_seconds
+    ):
+        record["reason"] = (
+            f"Not evaluating tower sacrifice: battle elapsed "
+            f"{endgame.elapsed:.1f}s is below "
+            f"{sacrifice.sacrifice_min_elapsed_seconds:g}s (never in the "
+            "opening)."
+        )
+        return record, False, tuple(assumptions), tuple(limitations)
+    if not endgame.in_endgame:
+        record["reason"] = "Not in endgame; tower sacrifice is not evaluated."
+        return record, False, tuple(assumptions), tuple(limitations)
+
+    # Find a threatened ally princess tower that would die if undefended.
+    sacrificed_tower: str | None = None
+    sacrificed_hp = 0.0
+    for threat in assessment.threats:
+        tower_name = threat.target_tower
+        if _tower_kind(tower_name) != "princess":
+            continue
+        side = TOWER_SIDES.get(tower_name, "?")
+        if side != "ally":
+            continue
+        tower = getattr(state.towers, tower_name, None)
+        if tower is None or math.isinf(tower.hp) or tower.hp <= 0:
+            continue
+        if _tower_would_die(state, threat, settings.defense.horizon, settings):
+            sacrificed_tower = tower_name
+            sacrificed_hp = float(tower.hp)
+            break
+    if sacrificed_tower is None:
+        record["reason"] = (
+            "No threatened ally princess tower would die within the defense "
+            "horizon; no sacrifice to evaluate."
+        )
+        return record, False, tuple(assumptions), tuple(limitations)
+
+    record["considered"] = True
+    record["tower"] = sacrificed_tower
+    record["hp_sacrificed"] = sacrificed_hp
+
+    # The counter-play is the best offensive candidate we can afford with the
+    # elixir we keep by not defending.
+    counter_play = None
+    for candidate in ranked:
+        if candidate.score <= 1e-9:
+            continue
+        if candidate.cost > state.elixir + 1e-9:
+            continue
+        counter_play = candidate
+        break
+    king_destroyed = False
+    ally_saved_elsewhere = 0.0
+    if counter_play is not None:
+        record["counter_play"] = {
+            "label": counter_play.label,
+            "card_key": counter_play.card_key,
+            "cost": counter_play.cost,
+        }
+        enemy_king = float(
+            counter_play.outcome.get("enemy_towers_destroyed", 0.0)
+        )
+        # enemy_towers_destroyed counts both enemy princesses and the king;
+        # treat any destruction beyond what doing nothing already achieved as
+        # a potential king trade when an enemy princess is already dead.
+        baseline_king = float(
+            baseline_outcome.get("enemy_towers_destroyed", 0.0)
+        )
+        king_destroyed = enemy_king > baseline_king + 1e-9
+        ally_saved_elsewhere = max(
+            0.0,
+            float(baseline_outcome.get("ally_tower_damage", 0.0))
+            - float(counter_play.outcome.get("ally_tower_damage", 0.0)),
+        )
+        record["enemy_king_destroyed"] = king_destroyed
+        record["ally_tower_saved_elsewhere"] = ally_saved_elsewhere
+
+    accepted = False
+    reasons: list[str] = []
+    if (
+        sacrifice.sacrifice_king_trade
+        and king_destroyed
+        and endgame.enemy_total_hp > 0
+    ):
+        accepted = True
+        reasons.append("secures a king-tower trade")
+    elif (
+        sacrifice.sacrifice_save_elsewhere
+        and ally_saved_elsewhere
+        > sacrificed_hp + sacrifice.sacrifice_min_net_hp
+    ):
+        accepted = True
+        reasons.append(
+            f"saves {ally_saved_elsewhere:.0f} ally tower HP elsewhere "
+            f"versus {sacrificed_hp:.0f} HP sacrificed"
+        )
+    record["accepted"] = accepted
+    if accepted:
+        record["reason"] = (
+            f"Sacrificing {sacrificed_tower} ({sacrificed_hp:.0f} HP) is "
+            "worth it: " + "; ".join(reasons) + "."
+        )
+    else:
+        record["reason"] = (
+            f"Not sacrificing {sacrificed_tower} ({sacrificed_hp:.0f} HP): "
+            "the counter-play neither secures a king trade nor saves more "
+            "ally tower HP elsewhere; defending if the trade is worthwhile."
+        )
+    assumptions.append(
+        "Tower sacrifice is a heuristic endgame consideration, not game "
+        "data: a princess may be surrendered only after "
+        f"{sacrifice.sacrifice_min_elapsed_seconds:g}s and only when the "
+        "counter-play secures a king trade or saves more ally tower HP "
+        "elsewhere than the sacrificed tower is worth."
+    )
+    return (
+        record,
+        accepted,
+        tuple(assumptions),
+        tuple(limitations),
+    )
+
+
 def _evaluate_defense(
     state: State,
     assessment: TacticalAssessment,
@@ -1395,6 +1897,7 @@ def _evaluate_defense(
     settings: StrategySettings,
     weights: StrategyWeights,
     opponent_context: Mapping[str, object] | None = None,
+    defense_factor: float = 1.0,
 ) -> tuple[
     dict[str, object],
     _DefenseCandidate | None,
@@ -1407,6 +1910,10 @@ def _evaluate_defense(
     Returns the JSON-friendly defense record, the chosen defensive candidate
     when a defensive play should take priority, its standard-horizon record,
     and assumptions/limitations to merge into the decision.
+
+    ``defense_factor`` scales the non-urgent damage-per-elixir threshold:
+    below 1 eases defense (we are behind on tower HP), above 1 tightens it
+    (we are ahead).
     """
     defense = settings.defense
     assumptions: list[str] = []
@@ -1446,7 +1953,7 @@ def _evaluate_defense(
         if note not in limitations:
             limitations.append(note)
     urgent = bool(urgent_reasons)
-    effective_threshold = defense.min_damage_per_elixir
+    effective_threshold = defense.min_damage_per_elixir * defense_factor
     if low_tower or state.timer.overtime:
         effective_threshold *= defense.urgent_threshold_factor
     assumptions.extend(
@@ -2818,6 +3325,36 @@ class StrategyEngine:
                 limitations=(),
                 settings=settings.tactics.to_dict(),
             )
+        endgame = _assess_endgame(state, economy, settings)
+        assumptions.extend(endgame.assumptions)
+        for reason in endgame.limitations:
+            if reason not in limitations_list:
+                limitations_list.append(reason)
+        endgame_weights = _endgame_weights(weights, endgame.damage_multiplier)
+        endgame_record = {
+            "enabled": settings.endgame.enabled,
+            "time_left": (
+                None
+                if endgame.time_left is None
+                else round(endgame.time_left, 3)
+            ),
+            "elapsed": (
+                None if endgame.elapsed is None else round(endgame.elapsed, 3)
+            ),
+            "in_overtime": endgame.in_overtime,
+            "in_endgame": endgame.in_endgame,
+            "elixir_phase": endgame.elixir_phase,
+            "seconds_per_elixir": endgame.seconds_per_elixir,
+            "ally_total_hp": round(endgame.ally_total_hp, 1),
+            "enemy_total_hp": round(endgame.enemy_total_hp, 1),
+            "tower_hp_lead": round(endgame.tower_hp_lead, 1),
+            "tower_hp_lead_fraction": round(endgame.tower_hp_lead_fraction, 3),
+            "behind": endgame.behind,
+            "ahead": endgame.ahead,
+            "damage_multiplier": endgame.damage_multiplier,
+            "defense_factor": endgame.defense_factor,
+            "reason": "",
+        }
         baseline_result = run_simulation(base_scenario, catalog=catalog)
         baseline_outcome = outcome_vector(baseline_result, elixir_spent=0.0)
         baseline_terms = score_terms(
@@ -2860,8 +3397,9 @@ class StrategyEngine:
             baseline_outcome,
             catalog,
             settings,
-            weights,
+            endgame_weights,
             opponent_context,
+            defense_factor=endgame.defense_factor,
         )
         for reason in defense_assumptions:
             if reason not in assumptions:
@@ -2900,23 +3438,9 @@ class StrategyEngine:
                     + "; ".join(limitations_list[:5])
                     + (" ..." if len(limitations_list) > 5 else "")
                 )
-            return DecisionRecord(
-                chosen=defense_record,
-                no_op=no_op,
-                candidates=(defense_record,),
-                horizon=settings.horizon,
-                dt=settings.dt,
-                elixir=state.elixir,
-                weights=weights.as_dict(),
-                assumptions=tuple(dict.fromkeys(assumptions)),
-                limitations=tuple(limitations_list),
-                explanation=tuple(defense_explanation),
-                settings=settings.to_dict(),
-                tactics=assessment.to_dict() if settings.tactical else {},
-                decision_basis="defense",
-                defense=defense_result,
-                opponent=opponent_context,
-            )
+        else:
+            defense_explanation = []
+        defense_fires = defense_record is not None
         evaluated: list[_EvaluatedCandidate] = []
         points = _candidate_points(state)
         left_dead = state.towers.left_enemy_princess.hp == 0
@@ -3001,7 +3525,7 @@ class StrategyEngine:
                     key: outcome.get(key, 0.0) - baseline_outcome.get(key, 0.0)
                     for key in outcome
                 }
-                terms = score_terms(delta, cost=cost, weights=weights)
+                terms = score_terms(delta, cost=cost, weights=endgame_weights)
                 score = sum(terms.values())
                 candidate_limitations = tuple(
                     dict.fromkeys(
@@ -3074,9 +3598,32 @@ class StrategyEngine:
             evaluated=evaluated,
             catalog=catalog,
             settings=settings,
-            weights=weights,
+            weights=endgame_weights,
         )
         best_plan = plans[0] if plans and plans[0].score > 1e-9 else None
+
+        # Tower-sacrifice evaluation (endgame only, never in the opening).
+        # Decides whether to let a threatened princess tower die and keep the
+        # elixir for a counter-play instead of defending it.
+        (
+            sacrifice_record,
+            sacrifice_accepted,
+            sacrifice_assumptions,
+            sacrifice_limitations,
+        ) = _evaluate_tower_sacrifice(
+            state,
+            assessment,
+            endgame,
+            settings,
+            ranked,
+            baseline_outcome,
+        )
+        for reason in sacrifice_assumptions:
+            if reason not in assumptions:
+                assumptions.append(reason)
+        for reason in sacrifice_limitations:
+            if reason not in limitations_list:
+                limitations_list.append(reason)
 
         # Macro planning (extended multi-play sequences with elixir regeneration).
         macro_plans, macro_context = _evaluate_macro_plans(
@@ -3087,7 +3634,7 @@ class StrategyEngine:
             plans=plans,
             catalog=catalog,
             settings=settings,
-            weights=weights,
+            weights=endgame_weights,
             economy=economy,
             opponent_context=opponent_context,
         )
@@ -3104,48 +3651,76 @@ class StrategyEngine:
         chosen: CandidateRecord | None = None
         chosen_plan: TacticalPlan | None = None
         chosen_macro_plan: MacroPlan | None = None
+        decision_basis: str = "none"
         # A macro plan drives the choice only when it beats the same-horizon
         # best single/two-card play by macro.override_margin. Otherwise a
         # positive single card wins, and two-card planning is used when no
         # single card pays for itself.
-        if best_macro_plan is not None:
-            chosen = next(
-                (
-                    item.record
-                    for item in evaluated
-                    if item.record.hand_index
-                    == best_macro_plan.steps[0]["hand_index"]
-                    and item.record.tile_x
-                    == best_macro_plan.steps[0]["tile_x"]
-                    and item.record.tile_y
-                    == best_macro_plan.steps[0]["tile_y"]
+        if sacrifice_accepted:
+            # Tower sacrifice: do not defend, keep the elixir, and let the
+            # counter-play below drive the choice. The defense gate's
+            # preference is overridden only in endgame and only when the
+            # counter-play secures a king trade or saves more tower HP
+            # elsewhere than the sacrificed princess is worth.
+            defense_result = dict(defense_result)
+            defense_result["action"] = "sacrifice_tower"
+            defense_result["chosen"] = False
+            defense_result["accepted_damage"] = round(
+                max(
+                    0.0,
+                    float(baseline_outcome["ally_tower_damage"]),
                 ),
-                None,
+                4,
             )
-            if chosen is not None:
-                chosen_macro_plan = best_macro_plan
-                for reason in best_macro_plan.limitations:
-                    if reason not in limitations_list:
-                        limitations_list.append(reason)
-                macro_context["chosen"] = True
-        elif best_single is not None:
-            chosen = best_single
-        elif best_plan is not None:
-            chosen = next(
-                (
-                    item.record
-                    for item in evaluated
-                    if item.record.hand_index == best_plan.first_hand_index
-                    and item.record.tile_x == best_plan.first_tile_x
-                    and item.record.tile_y == best_plan.first_tile_y
-                ),
-                None,
-            )
-            if chosen is not None:
-                chosen_plan = best_plan
-                for reason in best_plan.limitations:
-                    if reason not in limitations_list:
-                        limitations_list.append(reason)
+        if defense_fires:
+            chosen = defense_record
+            decision_basis = "defense"
+        else:
+            # A macro plan drives the choice only when it beats the same-horizon
+            # best single/two-card play by macro.override_margin. Otherwise a
+            # positive single card wins, and two-card planning is used when no
+            # single card pays for itself.
+            if best_macro_plan is not None:
+                chosen = next(
+                    (
+                        item.record
+                        for item in evaluated
+                        if item.record.hand_index
+                        == best_macro_plan.steps[0]["hand_index"]
+                        and item.record.tile_x
+                        == best_macro_plan.steps[0]["tile_x"]
+                        and item.record.tile_y
+                        == best_macro_plan.steps[0]["tile_y"]
+                    ),
+                    None,
+                )
+                if chosen is not None:
+                    chosen_macro_plan = best_macro_plan
+                    for reason in best_macro_plan.limitations:
+                        if reason not in limitations_list:
+                            limitations_list.append(reason)
+                    macro_context["chosen"] = True
+                    decision_basis = "macro_plan"
+            elif best_single is not None:
+                chosen = best_single
+                decision_basis = "candidate"
+            elif best_plan is not None:
+                chosen = next(
+                    (
+                        item.record
+                        for item in evaluated
+                        if item.record.hand_index == best_plan.first_hand_index
+                        and item.record.tile_x == best_plan.first_tile_x
+                        and item.record.tile_y == best_plan.first_tile_y
+                    ),
+                    None,
+                )
+                if chosen is not None:
+                    chosen_plan = best_plan
+                    for reason in best_plan.limitations:
+                        if reason not in limitations_list:
+                            limitations_list.append(reason)
+                    decision_basis = "plan"
 
         explanation: list[str] = [
             f"Compared {len(ranked)} candidate placements against doing nothing over {settings.horizon:.1f}s ({baseline_result.duration:.1f}s simulated, {baseline_result.ticks} ticks)."
@@ -3184,6 +3759,22 @@ class StrategyEngine:
                     if macro_qualifies
                     else " -> not selected."
                 )
+            )
+        if endgame.in_endgame:
+            phase_text = (
+                f"overtime ({endgame.elixir_phase})"
+                if endgame.in_overtime
+                else f"{endgame.time_left:.1f}s left ({endgame.elixir_phase})"
+            )
+            lead_text = (
+                f"{endgame.tower_hp_lead:+.0f} HP "
+                f"({endgame.tower_hp_lead_fraction:+.0%} of a princess tower)"
+            )
+            explanation.append(
+                f"Endgame: {phase_text}; our tower HP {lead_text}; "
+                f"{'behind' if endgame.behind else 'ahead' if endgame.ahead else 'level'}; "
+                f"tower-damage terms scaled by {endgame.damage_multiplier:g}, "
+                f"defense threshold scaled by {endgame.defense_factor:g}."
             )
         if chosen_plan is not None:
             assert chosen is not None
@@ -3253,12 +3844,43 @@ class StrategyEngine:
                 f"{push_text}, {len(assessment.clusters)} spell "
                 "cluster(s)."
             )
-        if defense_result.get("action") in (
+        if defense_result.get("action") == "sacrifice_tower":
+            explanation.append(
+                "Tower sacrifice: letting "
+                f"{sacrifice_record.get('tower')} die ({sacrifice_record.get('hp_sacrificed'):.0f} HP) to keep "
+                f"{sacrifice_record.get('elixir_kept'):g} elixir for the counter-play."
+            )
+            cp = sacrifice_record.get("counter_play") or {}
+            if cp:
+                explanation.append(
+                    f"Counter-play {cp.get('label')}: enemy tower damage "
+                    f"{cp.get('enemy_tower_damage', 0.0):+.1f}, enemy towers "
+                    f"destroyed {cp.get('enemy_towers_destroyed', 0.0):.0f}; "
+                    f"king trade {sacrifice_record.get('enemy_king_destroyed')}, "
+                    f"ally tower HP saved elsewhere "
+                    f"{sacrifice_record.get('ally_tower_saved_elsewhere', 0.0):+.1f}."
+                )
+            explanation.append(
+                f"Sacrifice {'accepted' if sacrifice_accepted else 'rejected'}: "
+                f"{sacrifice_record.get('reason', '')}"
+            )
+        elif defense_result.get("action") in (
             "accept_chip",
             "no_effective_defense",
         ):
             explanation.append(
                 f"Defense check: {defense_result.get('reason')}"
+            )
+        elif defense_fires:
+            best_rejected = (
+                f"{ranked[0].label} ({ranked[0].score:+.2f})"
+                if ranked
+                else "none"
+            )
+            explanation.append(
+                "Defense took priority over "
+                f"{len(ranked)} offensive candidate(s); best rejected: "
+                f"{best_rejected}."
             )
         if limitations_list:
             explanation.append(
@@ -3266,15 +3888,16 @@ class StrategyEngine:
                 + "; ".join(limitations_list[:5])
                 + (" ..." if len(limitations_list) > 5 else "")
             )
-        decision_basis = (
-            "macro_plan"
-            if chosen_macro_plan is not None
-            else (
-                "plan"
-                if chosen_plan is not None
-                else ("candidate" if chosen is not None else "none")
+        if decision_basis == "none":
+            decision_basis = (
+                "macro_plan"
+                if chosen_macro_plan is not None
+                else (
+                    "plan"
+                    if chosen_plan is not None
+                    else ("candidate" if chosen is not None else "none")
+                )
             )
-        )
         return DecisionRecord(
             chosen=chosen,
             no_op=no_op,
@@ -3282,7 +3905,7 @@ class StrategyEngine:
             horizon=settings.horizon,
             dt=settings.dt,
             elixir=state.elixir,
-            weights=weights.as_dict(),
+            weights=endgame_weights.as_dict(),
             assumptions=tuple(dict.fromkeys(assumptions)),
             limitations=tuple(limitations_list),
             explanation=tuple(explanation),
@@ -3296,6 +3919,8 @@ class StrategyEngine:
             macro_competitor=macro_context,
             defense=defense_result,
             opponent=opponent_context,
+            endgame=endgame_record,
+            sacrifice=sacrifice_record,
         )
 
 

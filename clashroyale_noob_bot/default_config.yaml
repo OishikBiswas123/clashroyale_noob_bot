@@ -166,6 +166,41 @@ intelligence:
     # scaled linearly by elixir upper bound and by belief confidence.
     commitment_risk: 0.25
 
+  # Endgame and tower-sacrifice thresholds. Endgame begins when the battle
+  # timer shows ``endgame_start_seconds`` or less left, or in overtime.
+  # Tower sacrifice lets a princess tower die only after
+  # ``sacrifice_min_elapsed_seconds`` (never in the opening) and only when the
+  # counter-play secures a king trade or saves more ally tower HP elsewhere.
+  # All values are heuristic assumptions, not game data.
+  endgame:
+    enabled: true
+    # Seconds left on the battle timer that count as endgame. Overtime always
+    # counts as endgame.
+    endgame_start_seconds: 60.0
+    # In endgame or overtime, multiply both enemy-tower-damage and
+    # saving-our-tower terms by this factor.
+    endgame_damage_multiplier: 1.5
+    # Tower-HP lead (ours minus enemy's) as a fraction of max princess HP at
+    # or below which we play more aggressively (lower defense threshold).
+    behind_threshold_fraction: 0.0
+    # At or above this fraction of max princess HP we play more conservatively
+    # (raise the defense threshold).
+    ahead_threshold_fraction: 0.25
+    # Scale the non-urgent defense threshold when behind / ahead on tower HP.
+    behind_defense_factor: 0.75
+    ahead_defense_factor: 1.25
+    # Never evaluate sacrificing a princess tower before this many seconds
+    # have elapsed in the battle.
+    sacrifice_min_elapsed_seconds: 60.0
+    # Allow sacrificing a princess to trade for an enemy king tower.
+    sacrifice_king_trade: true
+    # Allow sacrificing a princess when the counter-play saves more total
+    # ally tower HP elsewhere on our side.
+    sacrifice_save_elsewhere: true
+    # Minimum net tower HP gained (saved elsewhere minus sacrificed) required
+    # to accept a sacrifice.
+    sacrifice_min_net_hp: 1000.0
+
   # Explicit thresholds used by tactical recognition and placement search.
   # They are assumptions, reported with every tactical assessment.
   tactics:

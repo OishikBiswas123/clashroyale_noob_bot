@@ -210,6 +210,28 @@
             <input type="number" data-key="intelligence.opponent.commitment_risk" min="0" max="1" step="0.05"></label>
         </fieldset>
         <fieldset>
+          <legend>Endgame and tower sacrifice (heuristic assumptions)</legend>
+          <label class="check"><input type="checkbox" data-key="intelligence.endgame.enabled"> Enable endgame and tower-sacrifice logic</label>
+          <label class="field"><span>Seconds left that count as endgame</span>
+            <input type="number" data-key="intelligence.endgame.endgame_start_seconds" min="0" step="1"></label>
+          <label class="field"><span>Endgame tower-damage multiplier</span>
+            <input type="number" data-key="intelligence.endgame.endgame_damage_multiplier" min="0.1" step="0.05"></label>
+          <label class="field"><span>Behind threshold (fraction of princess HP)</span>
+            <input type="number" data-key="intelligence.endgame.behind_threshold_fraction" min="0" max="1" step="0.05"></label>
+          <label class="field"><span>Ahead threshold (fraction of princess HP)</span>
+            <input type="number" data-key="intelligence.endgame.ahead_threshold_fraction" min="0" max="1" step="0.05"></label>
+          <label class="field"><span>Defense factor when behind</span>
+            <input type="number" data-key="intelligence.endgame.behind_defense_factor" min="0.01" step="0.05"></label>
+          <label class="field"><span>Defense factor when ahead</span>
+            <input type="number" data-key="intelligence.endgame.ahead_defense_factor" min="0.01" step="0.05"></label>
+          <label class="field"><span>Never sacrifice before (seconds elapsed)</span>
+            <input type="number" data-key="intelligence.endgame.sacrifice_min_elapsed_seconds" min="0" step="1"></label>
+          <label class="check"><input type="checkbox" data-key="intelligence.endgame.sacrifice_king_trade"> Allow princess-for-king tower trade</label>
+          <label class="check"><input type="checkbox" data-key="intelligence.endgame.sacrifice_save_elsewhere"> Allow sacrifice that saves more HP elsewhere</label>
+          <label class="field"><span>Min net HP gained to accept sacrifice</span>
+            <input type="number" data-key="intelligence.endgame.sacrifice_min_net_hp" min="0" step="10"></label>
+        </fieldset>
+        <fieldset>
           <legend>Tactical thresholds</legend>
           <label class="field"><span>Tank hitpoints at or above</span>
             <input type="number" data-key="intelligence.tactics.tank_hitpoints" min="1" step="10"></label>

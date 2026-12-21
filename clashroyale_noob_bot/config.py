@@ -156,6 +156,22 @@ class OpponentSettingsConfig(_Section):
     commitment_risk: float = Field(ge=0, le=1, allow_inf_nan=False)
 
 
+class EndGameSettingsConfig(_Section):
+    """Tunable endgame and tower-sacrifice thresholds (heuristics)."""
+
+    enabled: bool
+    endgame_start_seconds: float = Field(ge=0, allow_inf_nan=False)
+    endgame_damage_multiplier: float = Field(gt=0, allow_inf_nan=False)
+    behind_threshold_fraction: float = Field(ge=0, le=1, allow_inf_nan=False)
+    ahead_threshold_fraction: float = Field(ge=0, le=1, allow_inf_nan=False)
+    behind_defense_factor: float = Field(gt=0, allow_inf_nan=False)
+    ahead_defense_factor: float = Field(gt=0, allow_inf_nan=False)
+    sacrifice_min_elapsed_seconds: float = Field(ge=0, allow_inf_nan=False)
+    sacrifice_king_trade: bool
+    sacrifice_save_elsewhere: bool
+    sacrifice_min_net_hp: float = Field(ge=0, allow_inf_nan=False)
+
+
 class TacticalSettingsConfig(_Section):
     tank_hitpoints: float = Field(gt=0, allow_inf_nan=False)
     ranged_min_range: float = Field(gt=0, allow_inf_nan=False)
@@ -188,6 +204,7 @@ class IntelligenceConfig(_Section):
     macro: MacroSettingsConfig
     defense: DefenseSettingsConfig
     opponent: OpponentSettingsConfig
+    endgame: EndGameSettingsConfig
     tactics: TacticalSettingsConfig
 
 

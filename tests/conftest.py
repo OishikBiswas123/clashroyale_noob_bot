@@ -37,6 +37,7 @@ def make_state(
     cards: Iterable[Card | None] = (),
     ready: Iterable[int] = (),
     screen: ScreenName = ScreenName.IN_GAME,
+    timer: Timer | None = None,
 ) -> State:
     towers = Towers(
         left_enemy_princess=Tower(hp=left_enemy_hp),
@@ -49,7 +50,7 @@ def make_state(
         enemies=list(enemies),
         elixir=elixir,
         towers=towers,
-        timer=Timer(),
+        timer=timer if timer is not None else Timer(),
         cards=list(cards),
         ready=list(ready),
         screen=screen,
