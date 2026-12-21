@@ -588,6 +588,82 @@ class EndGameAssessment:
 
 
 @dataclass(frozen=True)
+class ElixirSettings:
+    """Tunable thresholds for elixir conservation and play eligibility.
+
+    The engine compares every candidate against doing nothing (score 0.0).
+    Without a floor, any tiny positive score triggers a play, so the bot
+    spends elixir on cheap chip cards instead of saving for better ones.
+    ``min_score_threshold`` is the minimum calculated improvement required
+    before an offensive play is made. When elixir is low, the threshold is
+    multiplied by ``elixir_conservation_multiplier`` so the bot holds elixir
+    for higher-value cards. Defense is never affected by these thresholds:
+    the defense-first gate runs independently and always takes priority.
+    """
+
+    enabled: bool = True
+    # Minimum calculated score improvement required to play an offensive card.
+    # Doing nothing scores 0.0, so this is how much better a play must be.
+    min_score_threshold: float = 5.0
+    # Conserve elixir when below this amount: only play if the score clears
+    # min_score_threshold * elixir_conservation_multiplier.
+    min_elixir_for_offense: float = 4.0
+    # Multiplier applied to min_score_threshold when conserving elixir.
+    elixir_conservation_multiplier: float = 2.0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ValueError("elixir.enabled must be true or false")
+        if not math.isfinite(self.min_score_threshold) or (
+            self.min_score_threshold < 0
+        ):
+            raise ValueError("elixir.min_score_threshold must be >= 0")
+        if not math.isfinite(self.min_elixir_for_offense) or (
+            self.min_elixir_for_offense < 0
+        ):
+            raise ValueError("elixir.min_elixir_for_offense must be >= 0")
+        if not math.isfinite(self.elixir_conservation_multiplier) or (
+            self.elixir_conservation_multiplier <= 0
+        ):
+            raise ValueError(
+                "elixir.elixir_conservation_multiplier must be positive"
+            )
+
+    @classmethod
+    def from_dict(cls, values: Mapping[str, object]) -> ElixirSettings:
+        def number(name: str, default: float) -> float:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Elixir setting {name} must be a number")
+            return float(raw)
+
+        def flag(name: str, default: bool) -> bool:
+            raw = values.get(name, default)
+            if not isinstance(raw, bool):
+                raise ValueError(
+                    f"Elixir setting {name} must be true or false"
+                )
+            return bool(raw)
+
+        return cls(
+            enabled=flag("enabled", True),
+            min_score_threshold=number("min_score_threshold", 5.0),
+            min_elixir_for_offense=number("min_elixir_for_offense", 4.0),
+            elixir_conservation_multiplier=number(
+                "elixir_conservation_multiplier", 2.0
+            ),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "min_score_threshold": self.min_score_threshold,
+            "min_elixir_for_offense": self.min_elixir_for_offense,
+            "elixir_conservation_multiplier": self.elixir_conservation_multiplier,
+        }
+
+
+@dataclass(frozen=True)
 class StrategySettings:
     own_level: int = 11
     opponent_level: int = 11
@@ -605,6 +681,7 @@ class StrategySettings:
     defense: DefenseSettings = field(default_factory=DefenseSettings)
     opponent: OpponentSettings = field(default_factory=OpponentSettings)
     endgame: EndGameSettings = field(default_factory=EndGameSettings)
+    elixir: ElixirSettings = field(default_factory=ElixirSettings)
 
     def __post_init__(self) -> None:
         for name in ("own_level", "opponent_level", "tower_level"):
@@ -674,6 +751,9 @@ class StrategySettings:
         raw_endgame = values.get("endgame", {})
         if not isinstance(raw_endgame, Mapping):
             raise ValueError("Strategy setting endgame must be a mapping")
+        raw_elixir = values.get("elixir", {})
+        if not isinstance(raw_elixir, Mapping):
+            raise ValueError("Strategy setting elixir must be a mapping")
         tactical_raw = values.get("tactical", True)
         planning_raw = values.get("planning", True)
         if not isinstance(tactical_raw, bool) or not isinstance(
@@ -710,6 +790,7 @@ class StrategySettings:
             defense=DefenseSettings.from_dict(raw_defense),
             opponent=OpponentSettings.from_dict(raw_opponent),
             endgame=EndGameSettings.from_dict(raw_endgame),
+            elixir=ElixirSettings.from_dict(raw_elixir),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -730,6 +811,7 @@ class StrategySettings:
             "defense": self.defense.to_dict(),
             "opponent": self.opponent.to_dict(),
             "endgame": self.endgame.to_dict(),
+            "elixir": self.elixir.to_dict(),
         }
 
 
@@ -978,6 +1060,7 @@ class DecisionRecord:
     opponent: dict[str, object] = field(default_factory=dict)
     endgame: dict[str, object] = field(default_factory=dict)
     sacrifice: dict[str, object] = field(default_factory=dict)
+    elixir_record: dict[str, object] = field(default_factory=dict)
 
     @property
     def chosen_card(self) -> str | None:
@@ -1028,6 +1111,7 @@ class DecisionRecord:
             "opponent": self.opponent,
             "endgame": self.endgame,
             "sacrifice": self.sacrifice,
+            "elixir_record": self.elixir_record,
             "no_op": self.no_op.to_dict(),
             "candidates": [item.to_dict() for item in self.candidates],
             "horizon": self.horizon,
@@ -3590,7 +3674,24 @@ class StrategyEngine:
                 item.hand_index if item.hand_index is not None else -1,
             ),
         )
-        best_single = ranked[0] if ranked and ranked[0].score > 1e-9 else None
+        # Elixir conservation: only play an offensive card when its score
+        # clears the threshold. When elixir is low, the threshold is raised
+        # so the bot holds elixir for higher-value cards. Defense is never
+        # affected by this -- the defense-first gate runs independently.
+        elixir = settings.elixir
+        base_threshold = elixir.min_score_threshold
+        effective_threshold = base_threshold
+        conserving = False
+        if elixir.enabled and state.elixir < elixir.min_elixir_for_offense:
+            effective_threshold = base_threshold * (
+                elixir.elixir_conservation_multiplier
+            )
+            conserving = True
+        best_single = (
+            ranked[0]
+            if ranked and ranked[0].score > effective_threshold
+            else None
+        )
         plans = _evaluate_plans(
             state=state,
             base_scenario=base_scenario,
@@ -3600,7 +3701,11 @@ class StrategyEngine:
             settings=settings,
             weights=endgame_weights,
         )
-        best_plan = plans[0] if plans and plans[0].score > 1e-9 else None
+        best_plan = (
+            plans[0]
+            if plans and plans[0].score > effective_threshold
+            else None
+        )
 
         # Tower-sacrifice evaluation (endgame only, never in the opening).
         # Decides whether to let a threatened princess tower die and keep the
@@ -3641,7 +3746,9 @@ class StrategyEngine:
         macro_qualifies = bool(macro_context.get("macro_qualifies"))
         best_macro_plan = (
             macro_plans[0]
-            if macro_qualifies and macro_plans and macro_plans[0].score > 1e-9
+            if macro_qualifies
+            and macro_plans
+            and macro_plans[0].score > effective_threshold
             else None
         )
         for reason in best_macro_plan.limitations if best_macro_plan else ():
@@ -3776,6 +3883,16 @@ class StrategyEngine:
                 f"tower-damage terms scaled by {endgame.damage_multiplier:g}, "
                 f"defense threshold scaled by {endgame.defense_factor:g}."
             )
+        if elixir.enabled:
+            conserve_text = (
+                f"; conserving elixir (threshold {effective_threshold:g})"
+                if conserving
+                else ""
+            )
+            explanation.append(
+                f"Elixir: {state.elixir}; play threshold {base_threshold:g}"
+                f"{conserve_text}."
+            )
         if chosen_plan is not None:
             assert chosen is not None
             explanation.append(
@@ -3898,6 +4015,15 @@ class StrategyEngine:
                     else ("candidate" if chosen is not None else "none")
                 )
             )
+        elixir_record = {
+            "enabled": elixir.enabled,
+            "min_score_threshold": base_threshold,
+            "effective_threshold": effective_threshold,
+            "conserving": conserving,
+            "min_elixir_for_offense": elixir.min_elixir_for_offense,
+            "elixir_conservation_multiplier": elixir.elixir_conservation_multiplier,
+            "current_elixir": state.elixir,
+        }
         return DecisionRecord(
             chosen=chosen,
             no_op=no_op,
@@ -3921,6 +4047,7 @@ class StrategyEngine:
             opponent=opponent_context,
             endgame=endgame_record,
             sacrifice=sacrifice_record,
+            elixir_record=elixir_record,
         )
 
 

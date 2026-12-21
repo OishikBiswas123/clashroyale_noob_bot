@@ -172,6 +172,15 @@ class EndGameSettingsConfig(_Section):
     sacrifice_min_net_hp: float = Field(ge=0, allow_inf_nan=False)
 
 
+class ElixirSettingsConfig(_Section):
+    """Tunable elixir conservation and play-eligibility thresholds."""
+
+    enabled: bool
+    min_score_threshold: float = Field(ge=0, allow_inf_nan=False)
+    min_elixir_for_offense: float = Field(ge=0, allow_inf_nan=False)
+    elixir_conservation_multiplier: float = Field(gt=0, allow_inf_nan=False)
+
+
 class TacticalSettingsConfig(_Section):
     tank_hitpoints: float = Field(gt=0, allow_inf_nan=False)
     ranged_min_range: float = Field(gt=0, allow_inf_nan=False)
@@ -205,6 +214,7 @@ class IntelligenceConfig(_Section):
     defense: DefenseSettingsConfig
     opponent: OpponentSettingsConfig
     endgame: EndGameSettingsConfig
+    elixir: ElixirSettingsConfig
     tactics: TacticalSettingsConfig
 
 

@@ -201,6 +201,25 @@ intelligence:
     # to accept a sacrifice.
     sacrifice_min_net_hp: 1000.0
 
+  # Elixir conservation and play-eligibility thresholds. The engine compares
+  # every candidate against doing nothing (score 0.0). Without a floor, any
+  # tiny positive score triggers a play, so the bot spends elixir on cheap
+  # chip cards instead of saving for better ones. ``min_score_threshold`` is
+  # the minimum calculated improvement required before an offensive play is
+  # made. When elixir is low, the threshold is multiplied by
+  # ``elixir_conservation_multiplier`` so the bot holds elixir for
+  # higher-value cards. Defense is never affected by these thresholds.
+  elixir:
+    enabled: true
+    # Minimum calculated score improvement required to play an offensive card.
+    # Doing nothing scores 0.0, so this is how much better a play must be.
+    min_score_threshold: 5.0
+    # Conserve elixir when below this amount: only play if the score clears
+    # min_score_threshold * elixir_conservation_multiplier.
+    min_elixir_for_offense: 4.0
+    # Multiplier applied to min_score_threshold when conserving elixir.
+    elixir_conservation_multiplier: 2.0
+
   # Explicit thresholds used by tactical recognition and placement search.
   # They are assumptions, reported with every tactical assessment.
   tactics:

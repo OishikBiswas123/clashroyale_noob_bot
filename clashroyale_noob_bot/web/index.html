@@ -234,6 +234,16 @@
             <input type="number" data-key="intelligence.endgame.sacrifice_min_net_hp" min="0" step="10"></label>
         </fieldset>
         <fieldset>
+          <legend>Elixir conservation (heuristic assumptions)</legend>
+          <label class="check"><input type="checkbox" data-key="intelligence.elixir.enabled"> Conserve elixir for better cards</label>
+          <label class="field"><span>Min score to play a card</span>
+            <input type="number" data-key="intelligence.elixir.min_score_threshold" min="0" step="0.5"></label>
+          <label class="field"><span>Conserve when elixir below</span>
+            <input type="number" data-key="intelligence.elixir.min_elixir_for_offense" min="0" step="1"></label>
+          <label class="field"><span>Threshold multiplier when conserving</span>
+            <input type="number" data-key="intelligence.elixir.elixir_conservation_multiplier" min="0.01" step="0.05"></label>
+        </fieldset>
+        <fieldset>
           <legend>Tactical thresholds</legend>
           <label class="field"><span>Tank hitpoints at or above</span>
             <input type="number" data-key="intelligence.tactics.tank_hitpoints" min="1" step="10"></label>
@@ -281,6 +291,10 @@
         <fieldset class="deck-fieldset">
           <legend>Deck</legend>
           <div class="deck-grid" id="deck" data-key="bot.deck"></div>
+          <div class="deck-actions">
+            <button class="btn small" id="deck-copy">Copy from current hand</button>
+            <span id="deck-copy-note" class="note"></span>
+          </div>
         </fieldset>
       </form>
       <div class="settings-foot">

@@ -200,6 +200,56 @@ async function pushDeckSlot(index, chosen) {
   }
 }
 
+async function copyDeckFromHand() {
+  const note = $("deck-copy-note");
+  try {
+    const state = await api("GET", "/state");
+    const battle = state?.battle;
+    if (!battle) {
+      note.textContent = "No battle state yet – start a battle first.";
+      note.classList.add("error");
+      return;
+    }
+    const cards = [];
+    if (battle.next_card) cards.push(battle.next_card);
+    for (const slot of battle.hand ?? []) {
+      if (slot.card) cards.push(slot.card);
+    }
+    // Deduplicate while preserving order.
+    const seen = new Set();
+    const unique = [];
+    for (const c of cards) {
+      if (!seen.has(c)) {
+        seen.add(c);
+        unique.push(c);
+      }
+    }
+    if (unique.length === 0) {
+      note.textContent = "No cards visible in hand yet.";
+      note.classList.add("error");
+      return;
+    }
+    const deck = [...config.bot.deck];
+    let filled = 0;
+    for (let i = 0; i < DECK_SIZE && filled < unique.length; i++) {
+      deck[i] = unique[filled];
+      const select = deckBox.children[i];
+      if (select) select.value = unique[filled];
+      filled++;
+    }
+    note.textContent = `Copied ${filled} card(s) from current hand.`;
+    note.classList.remove("error");
+    await api("PATCH", "/config", { bot: { deck } });
+  } catch (e) {
+    note.textContent = `Copy failed: ${e.message}`;
+    note.classList.add("error");
+  }
+}
+
+$("deck-copy")?.addEventListener("click", () => {
+  void copyDeckFromHand();
+});
+
 function showConfig(next) {
   config = next;
   for (const el of fields) {
@@ -626,6 +676,13 @@ function renderIntelligenceDecision(snapshot) {
     }
   } else {
     $("intel-decision-sacrifice").replaceChildren();
+  }
+  const elixirInfo = decision.elixir_record ?? {};
+  if (elixirInfo.enabled) {
+    const cons = elixirInfo.conserving === true ? " (conserving)" : "";
+    lines.push(
+      `Elixir: ${elixirInfo.current_elixir}; play score threshold ${Number(elixirInfo.effective_threshold).toFixed(2)}${cons} (base ${Number(elixirInfo.min_score_threshold).toFixed(2)}).`
+    );
   }
   const plans = Array.isArray(decision.plans) ? decision.plans : [];
   if (plans.length) {
