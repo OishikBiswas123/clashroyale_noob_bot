@@ -336,6 +336,70 @@ class OpponentPlay:
     observed: bool = True
 
 
+@dataclass(frozen=True)
+class OpponentRead:
+    """Public, JSON-friendly view of the opponent belief for decisions.
+
+    ``confidence`` is a heuristic score in [0, 1] describing how much of the
+    opponent read rests on observations rather than assumptions: a readable
+    timer (0.25), observed play timings (0.25), known deck fraction (up to
+    0.25) and a complete eight-card deck (0.25). It is not a win probability.
+    """
+
+    elapsed: float | None
+    elixir_low: float | None
+    elixir_high: float | None
+    waste_low: float | None
+    waste_high: float | None
+    deck: tuple[str, ...]
+    deck_known_count: int
+    deck_complete: bool
+    plays_observed: int
+    timing_uncertainty: float
+    unseen_cost_budget: float
+    in_hand: tuple[str, ...]
+    cooling_down: tuple[tuple[str, int], ...]
+    confidence: float
+    assumptions: tuple[str, ...]
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "available": True,
+            "elapsed": (
+                None if self.elapsed is None else round(self.elapsed, 3)
+            ),
+            "elixir_low": (
+                None if self.elixir_low is None else round(self.elixir_low, 3)
+            ),
+            "elixir_high": (
+                None
+                if self.elixir_high is None
+                else round(self.elixir_high, 3)
+            ),
+            "waste_low": (
+                None if self.waste_low is None else round(self.waste_low, 3)
+            ),
+            "waste_high": (
+                None if self.waste_high is None else round(self.waste_high, 3)
+            ),
+            "deck": list(self.deck),
+            "deck_known_count": self.deck_known_count,
+            "deck_complete": self.deck_complete,
+            "plays_observed": self.plays_observed,
+            "timing_uncertainty": round(self.timing_uncertainty, 3),
+            "unseen_cost_budget": round(self.unseen_cost_budget, 3),
+            "in_hand": list(self.in_hand),
+            "cooling_down": [
+                {"card": card, "plays_until_available": plays}
+                for card, plays in self.cooling_down
+            ],
+            "confidence": round(self.confidence, 3),
+            "assumptions": list(self.assumptions),
+            "limitations": list(self.limitations),
+        }
+
+
 @dataclass
 class OpponentBelief:
     """Beliefs about the opponent's elixir and card cycle.
@@ -1188,6 +1252,106 @@ class BattleEconomy:
             ],
         }
 
+    def opponent_read(self) -> OpponentRead | None:
+        """Return the opponent belief for strategic decisions.
+
+        Returns ``None`` outside a battle or before the tracker has seen the
+        opponent's card list. All values remain estimates or intervals; the
+        assumptions and limitations travel with the read.
+        """
+        if not self._in_battle or not self._opponent_initialized:
+            return None
+        elapsed = self._elapsed
+        elixir_low = elixir_high = None
+        waste_low = waste_high = None
+        if elapsed is not None:
+            elixir_low, elixir_high = self._opponent.elixir_estimate(elapsed)
+            waste_low, waste_high = self._opponent.waste_estimate(elapsed)
+        deck = self._opponent.deck
+        deck_known = len(deck)
+        deck_complete = deck_known == CYCLE_SIZE
+        plays_observed = sum(1 for p in self._opponent.plays if p.observed)
+        confidence = 0.0
+        if elapsed is not None:
+            confidence = 0.25
+            if plays_observed:
+                confidence += 0.25
+            confidence += 0.25 * (deck_known / CYCLE_SIZE)
+            if deck_complete:
+                confidence += 0.25
+        in_hand: list[str] = []
+        cooling_down: list[tuple[str, int]] = []
+        for card in deck:
+            availability = self._opponent.card_availability(card)
+            if availability.status is AvailabilityStatus.IN_HAND:
+                in_hand.append(card)
+            elif (
+                availability.status is AvailabilityStatus.COOLING_DOWN
+                and availability.plays_until_available is not None
+            ):
+                cooling_down.append((card, availability.plays_until_available))
+        assumptions = (
+            (
+                "Opponent elixir is an uncertainty interval, not an "
+                "observation: the high bound assumes only observed plays; the "
+                "low bound subtracts the unseen spend budget and timing "
+                "uncertainty."
+            ),
+            (
+                "Opponent card availability is inferred from observed plays "
+                "since the card was last seen: four other plays cycle it back "
+                "into the hand; spells are never observed, so unseen cards "
+                "stay unknown."
+            ),
+            (
+                "Opponent confidence is a heuristic observability score: 0.25 "
+                "for a readable timer, 0.25 when play timings are observed, up "
+                "to 0.25 for known deck fraction and 0.25 for a complete "
+                "eight-card deck; it is not a win probability."
+            ),
+        )
+        limitations: list[str] = []
+        if elapsed is None:
+            limitations.append(
+                "Battle timer not read; no opponent elixir bound or confidence "
+                "estimate is available."
+            )
+        if not deck_complete:
+            limitations.append(
+                f"Opponent deck is incomplete ({deck_known} of {CYCLE_SIZE} "
+                "cards seen); unseen cards and spells have unknown cycle "
+                "positions."
+            )
+        if not plays_observed:
+            limitations.append(
+                "No opponent play timings observed yet; opponent elixir "
+                "remains the starting assumption."
+            )
+        if self._opponent.timing_uncertainty > 0:
+            limitations.append(
+                "Opponent plays are timestamped at the frame they were first "
+                "seen; timing uncertainty is included in the opponent elixir "
+                "lower bound."
+            )
+        return OpponentRead(
+            elapsed=elapsed,
+            elixir_low=elixir_low,
+            elixir_high=elixir_high,
+            waste_low=waste_low,
+            waste_high=waste_high,
+            deck=tuple(deck),
+            deck_known_count=deck_known,
+            deck_complete=deck_complete,
+            plays_observed=plays_observed,
+            timing_uncertainty=self._opponent.timing_uncertainty,
+            unseen_cost_budget=self._opponent.unseen_cost_budget,
+            in_hand=tuple(in_hand),
+            cooling_down=tuple(cooling_down),
+            confidence=confidence,
+            assumptions=assumptions,
+            limitations=tuple(limitations),
+        )
+
     def _opponent_snapshot(self) -> dict[str, object]:
         elapsed = self._elapsed
         availability = []
@@ -1354,6 +1518,7 @@ __all__ = [
     "ElixirPhase",
     "OpponentBelief",
     "OpponentPlay",
+    "OpponentRead",
     "OwnCycle",
     "OwnPlayRecord",
     "PlanCommitment",

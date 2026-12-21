@@ -149,6 +149,23 @@ intelligence:
     # Bound on defensive placements simulated per affordable card.
     max_candidates_per_card: 6
 
+  # Use of the opponent elixir and card-cycle belief tracked by the economy
+  # layer. All thresholds are heuristic assumptions, not game data, and are
+  # reported with every decision along with the belief's confidence.
+  opponent:
+    enabled: true
+    # The belief only changes decisions when its confidence (heuristic 0..1
+    # observability score) reaches this value.
+    min_confidence: 0.25
+    # Present threats count as urgent when the opponent elixir upper bound can
+    # still afford a support card at least this expensive.
+    support_elixir: 4.0
+    # Opponent elixir upper bound at which offensive commitment risk is full.
+    threat_elixir: 7.0
+    # Maximum fraction of a positive macro-plan score discounted at full risk,
+    # scaled linearly by elixir upper bound and by belief confidence.
+    commitment_risk: 0.25
+
   # Explicit thresholds used by tactical recognition and placement search.
   # They are assumptions, reported with every tactical assessment.
   tactics:

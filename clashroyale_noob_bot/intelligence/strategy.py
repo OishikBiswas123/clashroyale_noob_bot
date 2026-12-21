@@ -36,7 +36,7 @@ from clashroyale_noob_bot.intelligence.catalog import (
     CatalogError,
     default_catalog,
 )
-from clashroyale_noob_bot.intelligence.economy import ElixirModel
+from clashroyale_noob_bot.intelligence.economy import ElixirModel, OpponentRead
 from clashroyale_noob_bot.intelligence.simulator import (
     Scenario,
     Side,
@@ -353,6 +353,73 @@ class DefenseSettings:
 
 
 @dataclass(frozen=True)
+class OpponentSettings:
+    """Explicit, tunable use of the opponent elixir and card-cycle belief.
+
+    All values are heuristics, not game data. The belief only changes a
+    decision when it is available and its confidence meets
+    ``min_confidence``:
+
+    * Threat urgency: a present threat becomes urgent when the opponent's
+      elixir upper bound can still afford ``support_elixir``, because the
+      opponent may support the push.
+    * Offensive commitment: an extended macro plan's positive score is
+      discounted by up to ``commitment_risk`` (scaled linearly by the elixir
+      upper bound up to ``threat_elixir`` and by confidence), because the
+      opponent may have elixir to defend or counter-push.
+    """
+
+    enabled: bool = True
+    min_confidence: float = 0.25
+    support_elixir: float = 4.0
+    threat_elixir: float = 7.0
+    commitment_risk: float = 0.25
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise ValueError("opponent.enabled must be true or false")
+        if not math.isfinite(self.min_confidence) or not (
+            0 <= self.min_confidence <= 1
+        ):
+            raise ValueError("opponent.min_confidence must be between 0 and 1")
+        if not math.isfinite(self.support_elixir) or self.support_elixir < 0:
+            raise ValueError("opponent.support_elixir must be >= 0")
+        if not math.isfinite(self.threat_elixir) or self.threat_elixir <= 0:
+            raise ValueError("opponent.threat_elixir must be positive")
+        if not math.isfinite(self.commitment_risk) or not (
+            0 <= self.commitment_risk <= 1
+        ):
+            raise ValueError(
+                "opponent.commitment_risk must be between 0 and 1"
+            )
+
+    @classmethod
+    def from_dict(cls, values: Mapping[str, object]) -> OpponentSettings:
+        def number(name: str, default: float) -> float:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(f"Opponent setting {name} must be a number")
+            return float(raw)
+
+        return cls(
+            enabled=values.get("enabled", True),
+            min_confidence=number("min_confidence", 0.25),
+            support_elixir=number("support_elixir", 4.0),
+            threat_elixir=number("threat_elixir", 7.0),
+            commitment_risk=number("commitment_risk", 0.25),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "min_confidence": self.min_confidence,
+            "support_elixir": self.support_elixir,
+            "threat_elixir": self.threat_elixir,
+            "commitment_risk": self.commitment_risk,
+        }
+
+
+@dataclass(frozen=True)
 class StrategySettings:
     own_level: int = 11
     opponent_level: int = 11
@@ -368,6 +435,7 @@ class StrategySettings:
     max_plan_pairs: int = 12
     macro: MacroSettings = field(default_factory=MacroSettings)
     defense: DefenseSettings = field(default_factory=DefenseSettings)
+    opponent: OpponentSettings = field(default_factory=OpponentSettings)
 
     def __post_init__(self) -> None:
         for name in ("own_level", "opponent_level", "tower_level"):
@@ -431,6 +499,9 @@ class StrategySettings:
         raw_defense = values.get("defense", {})
         if not isinstance(raw_defense, Mapping):
             raise ValueError("Strategy setting defense must be a mapping")
+        raw_opponent = values.get("opponent", {})
+        if not isinstance(raw_opponent, Mapping):
+            raise ValueError("Strategy setting opponent must be a mapping")
         tactical_raw = values.get("tactical", True)
         planning_raw = values.get("planning", True)
         if not isinstance(tactical_raw, bool) or not isinstance(
@@ -465,6 +536,7 @@ class StrategySettings:
             ),
             macro=MacroSettings.from_dict(raw_macro),
             defense=DefenseSettings.from_dict(raw_defense),
+            opponent=OpponentSettings.from_dict(raw_opponent),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -483,6 +555,7 @@ class StrategySettings:
             "max_plan_pairs": self.max_plan_pairs,
             "macro": self.macro.to_dict(),
             "defense": self.defense.to_dict(),
+            "opponent": self.opponent.to_dict(),
         }
 
 
@@ -728,6 +801,7 @@ class DecisionRecord:
     macro_plans: tuple[MacroPlan, ...] = ()
     macro_competitor: dict[str, object] = field(default_factory=dict)
     defense: dict[str, object] = field(default_factory=dict)
+    opponent: dict[str, object] = field(default_factory=dict)
 
     @property
     def chosen_card(self) -> str | None:
@@ -775,6 +849,7 @@ class DecisionRecord:
             "macro_competitor": self.macro_competitor,
             "tactics": self.tactics,
             "defense": self.defense,
+            "opponent": self.opponent,
             "no_op": self.no_op.to_dict(),
             "candidates": [item.to_dict() for item in self.candidates],
             "horizon": self.horizon,
@@ -1060,6 +1135,86 @@ class _DefenseCandidate:
     incomplete_reasons: tuple[str, ...] = ()
 
 
+def _opponent_context(
+    read: OpponentRead | None, settings: StrategySettings
+) -> dict[str, object]:
+    """Summarise how the opponent belief is used in this decision.
+
+    The context is JSON-friendly and travels in the DecisionRecord. It makes
+    explicit whether the belief was available, whether its confidence met the
+    threshold, and the two derived effects: threat-support urgency and the
+    offensive commitment risk factor.
+    """
+    opponent = settings.opponent
+    context: dict[str, object] = {
+        "enabled": opponent.enabled,
+        "available": False,
+        "min_confidence": opponent.min_confidence,
+        "support_elixir": opponent.support_elixir,
+        "threat_elixir": opponent.threat_elixir,
+        "commitment_risk": opponent.commitment_risk,
+        "confidence_meets_threshold": False,
+        "risk_factor": 0.0,
+        "support_urgency": False,
+        "applied": False,
+        "reason": "",
+    }
+    if read is None:
+        context["reason"] = (
+            "No opponent belief is available (no live battle tracker or no "
+            "opponent cards observed yet); opponent commitment risk and "
+            "support urgency were not applied."
+        )
+        return context
+    context.update(read.to_dict())
+    context["available"] = True
+    meets = read.confidence + 1e-9 >= opponent.min_confidence
+    context["confidence_meets_threshold"] = meets
+    if not opponent.enabled:
+        context["reason"] = (
+            "Opponent belief use is disabled (opponent.enabled is false)."
+        )
+        return context
+    if not meets:
+        context["reason"] = (
+            f"Opponent belief confidence {read.confidence:.2f} is below "
+            f"opponent.min_confidence {opponent.min_confidence:g}; it did "
+            "not change urgency or commitment risk."
+        )
+        return context
+    if read.elapsed is None or read.elixir_high is None:
+        context["reason"] = (
+            "Opponent elixir upper bound is not available (battle timer "
+            "unread); opponent commitment risk and support urgency were not "
+            "applied."
+        )
+        return context
+    risk_factor = (
+        max(
+            0.0,
+            min(1.0, read.elixir_high / max(opponent.threat_elixir, 1e-9)),
+        )
+        * read.confidence
+    )
+    support_urgency = bool(read.elixir_high + 1e-9 >= opponent.support_elixir)
+    low_text = "?" if read.elixir_low is None else f"{read.elixir_low:.1f}"
+    context.update(
+        risk_factor=round(risk_factor, 4),
+        support_urgency=support_urgency,
+        applied=True,
+        reason=(
+            f"Opponent estimated elixir {low_text}-"
+            f"{read.elixir_high:.1f} at confidence {read.confidence:.2f}; "
+            f"elixir upper bound >= {opponent.support_elixir:g} makes present "
+            f"threats urgent ({'yes' if support_urgency else 'no'}), and the "
+            f"commitment risk factor is {risk_factor:.2f} (up to "
+            f"{opponent.commitment_risk:.0%} discount on positive macro-plan "
+            "scores)."
+        ),
+    )
+    return context
+
+
 def _tower_hp_fraction(
     state: State, tower_name: str, settings: StrategySettings
 ) -> tuple[float | None, str | None]:
@@ -1093,6 +1248,7 @@ def _defense_urgency(
     state: State,
     assessment: TacticalAssessment,
     settings: StrategySettings,
+    opponent_context: Mapping[str, object] | None = None,
 ) -> tuple[list[str], list[str], bool]:
     defense = settings.defense
     reasons: list[str] = []
@@ -1157,6 +1313,12 @@ def _defense_urgency(
         f"push:{push.anchor_card_key or 'unknown'}"
         for push in assessment.pushes
     )
+    if opponent_context is not None and opponent_context.get(
+        "support_urgency"
+    ):
+        # The opponent can still afford a support card such as a spell or
+        # second troop, so a threat that would otherwise be chip is urgent.
+        reasons.append("opponent_support_elixir")
     if state.timer.overtime:
         low_tower = True
     return reasons, limitations, low_tower
@@ -1232,6 +1394,7 @@ def _evaluate_defense(
     catalog: Catalog,
     settings: StrategySettings,
     weights: StrategyWeights,
+    opponent_context: Mapping[str, object] | None = None,
 ) -> tuple[
     dict[str, object],
     _DefenseCandidate | None,
@@ -1277,7 +1440,7 @@ def _evaluate_defense(
         return result, None, None, assumptions, limitations
 
     urgent_reasons, urgency_limitations, low_tower = _defense_urgency(
-        state, assessment, settings
+        state, assessment, settings, opponent_context
     )
     for note in urgency_limitations:
         if note not in limitations:
@@ -1309,6 +1472,14 @@ def _evaluate_defense(
             "Low tower HP or overtime applies defense.urgent_threshold_factor "
             f"({defense.urgent_threshold_factor:g}), lowering the non-urgent "
             f"threshold to {effective_threshold:g} HP per elixir."
+        )
+    if settings.opponent.enabled:
+        assumptions.append(
+            "Opponent belief (heuristic, not game data): present threats are "
+            "also urgent when the opponent's elixir upper bound >= "
+            f"opponent.support_elixir {settings.opponent.support_elixir:g} at "
+            f"confidence >= {settings.opponent.min_confidence:g}, because the "
+            "opponent may still afford a support card."
         )
 
     defense_scenario = replace(base_scenario, duration=defense.horizon)
@@ -1430,6 +1601,10 @@ def _evaluate_defense(
         baseline_ally_tower_damage=round(baseline_damage, 4),
         baseline_ally_towers_destroyed=baseline_destroyed,
         evaluated_candidates=evaluated_count,
+        opponent_support_urgency=bool(
+            opponent_context is not None
+            and opponent_context.get("support_urgency")
+        ),
         best=best_dict,
     )
     chosen: _DefenseCandidate | None = None
@@ -2125,6 +2300,7 @@ def _evaluate_macro_plans(
     settings: StrategySettings,
     weights: StrategyWeights,
     economy: BattleEconomy | None,
+    opponent_context: Mapping[str, object] | None = None,
 ) -> tuple[list[MacroPlan], dict[str, object]]:
     """Simulate extended multi-play sequences with elixir regeneration.
 
@@ -2245,6 +2421,14 @@ def _evaluate_macro_plans(
         elapsed=elapsed,
     )
     required_score = float(competitor_context["required_score"])
+    risk_factor = (
+        float(opponent_context.get("risk_factor", 0.0))
+        if opponent_context is not None
+        else 0.0
+    )
+    commitment_risk = settings.opponent.commitment_risk
+    competitor_context["opponent_risk_factor"] = risk_factor
+    competitor_context["opponent_commitment_risk"] = commitment_risk
 
     def order(item: _EvaluatedCandidate) -> tuple[object, ...]:
         return (
@@ -2452,6 +2636,14 @@ def _evaluate_macro_plans(
         )
         resource_efficiency = total_damage / max(1.0, total_cost)
         score = float(sum(terms.values()))
+        risk_penalty = (
+            max(0.0, score) * commitment_risk * risk_factor
+            if settings.opponent.enabled
+            else 0.0
+        )
+        if risk_penalty > 1e-12:
+            terms["opponent_commitment_risk"] = -risk_penalty
+            score = float(sum(terms.values()))
 
         reason = first.placement.reason
         if reason.startswith("tactical_tank_behind_king"):
@@ -2502,6 +2694,16 @@ def _evaluate_macro_plans(
         if emergency:
             explanation.append(
                 "Emergency override: reserve elixir rule suspended."
+            )
+        if risk_penalty > 1e-12:
+            explanation.append(
+                "Opponent commitment risk: opponent elixir upper bound "
+                f"{opponent_context.get('elixir_high') if opponent_context else '?'} "
+                f"at confidence "
+                f"{opponent_context.get('confidence') if opponent_context else '?'} "
+                f"(risk factor {risk_factor:.2f}, max discount "
+                f"{commitment_risk:.0%}) reduces the positive score by "
+                f"{risk_penalty:.2f}."
             )
         if macro_settings.weight_resource_efficiency > 0:
             explanation.append(
@@ -2566,6 +2768,34 @@ class StrategyEngine:
             state, settings, catalog
         )
         limitations_list = list(limitations)
+        opponent_read = (
+            economy.opponent_read() if economy is not None else None
+        )
+        opponent_context = _opponent_context(opponent_read, settings)
+        if opponent_read is not None:
+            for line in opponent_read.assumptions:
+                if line not in assumptions:
+                    assumptions.append(line)
+            for line in opponent_read.limitations:
+                if line not in limitations_list:
+                    limitations_list.append(line)
+        elif settings.opponent.enabled:
+            limitations_list.append(
+                "No opponent belief is available (no live battle tracker or "
+                "no opponent cards observed yet); opponent commitment risk "
+                "and support urgency were not applied."
+            )
+        if settings.opponent.enabled:
+            assumptions.append(
+                "Opponent belief use (heuristics, not game data): present "
+                "threats become urgent when the opponent elixir upper bound >= "
+                f"{settings.opponent.support_elixir:g} at confidence >= "
+                f"{settings.opponent.min_confidence:g}; a macro plan's positive "
+                "score is discounted by up to "
+                f"{settings.opponent.commitment_risk:.0%}, scaled by elixir "
+                f"upper bound / {settings.opponent.threat_elixir:g} and "
+                "confidence."
+            )
         if settings.tactical or settings.defense.enabled:
             assessment = assess_tactics(
                 state,
@@ -2631,6 +2861,7 @@ class StrategyEngine:
             catalog,
             settings,
             weights,
+            opponent_context,
         )
         for reason in defense_assumptions:
             if reason not in assumptions:
@@ -2684,6 +2915,7 @@ class StrategyEngine:
                 tactics=assessment.to_dict() if settings.tactical else {},
                 decision_basis="defense",
                 defense=defense_result,
+                opponent=opponent_context,
             )
         evaluated: list[_EvaluatedCandidate] = []
         points = _candidate_points(state)
@@ -2857,6 +3089,7 @@ class StrategyEngine:
             settings=settings,
             weights=weights,
             economy=economy,
+            opponent_context=opponent_context,
         )
         macro_qualifies = bool(macro_context.get("macro_qualifies"))
         best_macro_plan = (
@@ -3062,6 +3295,7 @@ class StrategyEngine:
             macro_plans=tuple(macro_plans),
             macro_competitor=macro_context,
             defense=defense_result,
+            opponent=opponent_context,
         )
 
 

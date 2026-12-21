@@ -146,6 +146,16 @@ class DefenseSettingsConfig(_Section):
     max_candidates_per_card: int = Field(ge=1)
 
 
+class OpponentSettingsConfig(_Section):
+    """Tunable use of the opponent elixir/cycle belief (heuristics)."""
+
+    enabled: bool
+    min_confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
+    support_elixir: float = Field(ge=0, allow_inf_nan=False)
+    threat_elixir: float = Field(gt=0, allow_inf_nan=False)
+    commitment_risk: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
 class TacticalSettingsConfig(_Section):
     tank_hitpoints: float = Field(gt=0, allow_inf_nan=False)
     ranged_min_range: float = Field(gt=0, allow_inf_nan=False)
@@ -177,6 +187,7 @@ class IntelligenceConfig(_Section):
     max_plan_pairs: int = Field(ge=0)
     macro: MacroSettingsConfig
     defense: DefenseSettingsConfig
+    opponent: OpponentSettingsConfig
     tactics: TacticalSettingsConfig
 
 
