@@ -1,0 +1,23 @@
+{
+  "name": "clear_board_offense",
+  "description": "No enemy units on the board; we have full elixir and should be able to start an offense or build up.",
+  "elapsed": 20.0,
+  "our_elixir": 10,
+  "opponent_cards": ["giant", "musketeer", "archers", "fireball"],
+  "hand": ["giant", "musketeer", "archers", "cannon"],
+  "next": "fireball",
+  "allies": [],
+  "enemies": [],
+  "towers": {
+    "left_ally_princess": 3000.0,
+    "right_ally_princess": 3000.0,
+    "ally_king": 3000.0,
+    "left_enemy_princess": 3000.0,
+    "right_enemy_princess": 3000.0,
+    "enemy_king": 3000.0
+  },
+  "checks": {
+    "offense_expected": true,
+    "defense_expected": false
+  }
+}

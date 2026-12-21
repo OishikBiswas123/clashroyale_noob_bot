@@ -1,0 +1,24 @@
+{
+  "name": "hog_bridge",
+  "description": "A lone Hog Rider sprints toward the left princess tower; we must answer the chip or accept it.",
+  "elapsed": 45.0,
+  "our_elixir": 4,
+  "opponent_cards": ["hog_rider", "cannon", "ice_spirit"],
+  "hand": ["knight", "cannon", "archers", "ice_spirit"],
+  "next": "fireball",
+  "allies": [],
+  "enemies": [
+    { "card": "hog_rider", "x": 6, "y": 17 }
+  ],
+  "towers": {
+    "left_ally_princess": 3000.0,
+    "right_ally_princess": 3000.0,
+    "ally_king": 3000.0,
+    "left_enemy_princess": 3000.0,
+    "right_enemy_princess": 3000.0,
+    "enemy_king": 3000.0
+  },
+  "checks": {
+    "defense_expected": true
+  }
+}

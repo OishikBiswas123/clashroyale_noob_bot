@@ -1,0 +1,28 @@
+{
+  "name": "giant_push",
+  "description": "A Giant leads a Musketeer support push at the left bridge while we hold a Cannon.",
+  "elapsed": 30.0,
+  "our_elixir": 6,
+  "opponent_cards": ["giant", "musketeer", "arrows", "cannon"],
+  "hand": ["knight", "archers", "ice_spirit", "cannon"],
+  "next": "fireball",
+  "allies": [
+    { "card": "cannon", "x": 6, "y": 10 }
+  ],
+  "enemies": [
+    { "card": "giant", "x": 6, "y": 17 },
+    { "card": "musketeer", "x": 8, "y": 18 }
+  ],
+  "towers": {
+    "left_ally_princess": 3000.0,
+    "right_ally_princess": 3000.0,
+    "ally_king": 3000.0,
+    "left_enemy_princess": 3000.0,
+    "right_enemy_princess": 3000.0,
+    "enemy_king": 3000.0
+  },
+  "checks": {
+    "defense_expected": true,
+    "tank_present": true
+  }
+}
