@@ -284,8 +284,19 @@ def test_landed_play_is_recorded_on_state_reader(
         assert response.status_code == 200
         assert reader.plays == []
 
-        # Frame now shows elixir spent: the play has landed.
+        # A lower elixir reading alone is not proof of a play: the reader
+        # may read low.
         reader.state = dataclasses.replace(reader.state, elixir=1)
+        time.sleep(0.1)
+        assert reader.plays == []
+
+        # The card has left the hand on two consecutive frames: the play
+        # has landed.
+        after = list(HAND)
+        after[1] = Cards.ARCHERS
+        reader.state = dataclasses.replace(
+            reader.state, cards=[Cards.ARCHERS, *after[1:]]
+        )
         wait_until(lambda: len(reader.plays) == 1)
     card, tile_x, tile_y, _ = reader.plays[0]
     assert (card, tile_x, tile_y) == (Cards.KNIGHT, 9, 5)

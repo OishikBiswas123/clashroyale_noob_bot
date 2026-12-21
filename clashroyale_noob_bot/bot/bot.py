@@ -3,7 +3,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 import numpy as np
@@ -33,7 +33,7 @@ from clashroyale_noob_bot.constants.device_screen import (
 )
 from clashroyale_noob_bot.detectors.state_reader import StateReader
 from clashroyale_noob_bot.emulator import Emulator
-from clashroyale_noob_bot.game import ScreenName, Screens
+from clashroyale_noob_bot.game import ScreenName, Screens, game_data
 from clashroyale_noob_bot.game.cards import Card
 from clashroyale_noob_bot.game.state import State
 
@@ -70,6 +70,13 @@ FRAME_HISTORY = 256
 # Frame numbers, unique for the life of the process, so a frame number from
 # one run of the bot can't be mistaken for one from the next.
 _frame_numbers = itertools.count(1)
+
+# Consecutive frames that must show a played card absent from the hand before
+# the play counts as landed. One noisy frame is not enough: the elixir digit
+# can read low, a card slot can flicker while it animates, and acting on that
+# made the bot re-send the same play and queue taps that spent cards it never
+# chose.
+PENDING_CONFIRM_FRAMES = 2
 
 
 class Device(Protocol):
@@ -120,14 +127,22 @@ class PendingPlay:
     elixir: int
     started: float
     deadline: float
+    # How many consecutive battle frames showed the card gone from the hand.
+    confirmations: int = 0
 
     def landed(self, state: State) -> bool:
-        """Whether the frame shows the card played: it has left its place
-        in the hand, or elixir has been spent."""
-        position = self.index + 1
-        if len(state.cards) > position and state.cards[position] != self.card:
-            return True
-        return state.elixir < self.elixir
+        """Whether this frame shows the card played.
+
+        The play has landed only when the card is gone from the whole hand
+        (the next card, then the four hand slots) on a real battle frame.
+        Elixir reading lower and a single slot changing are not proof: the
+        elixir reader may read low and the hand animates while the card is
+        played, so either alone produced false confirmations and rapid
+        duplicate taps that spent cards the bot never chose.
+        """
+        if len(state.cards) < 1 + 4:
+            return False
+        return all(card != self.card for card in state.cards[1:5])
 
 
 @dataclass(frozen=True)
@@ -205,6 +220,10 @@ class Bot:
         # The longest the bot waits for a card it played to show as played.
         self.play_action_delay = config.ingame.play_action
         self.pending_play: PendingPlay | None = None
+        # Whether _observe already evaluated the pending play on this frame,
+        # so the pending check runs once per frame instead of confirming
+        # twice on the same image.
+        self._pending_evaluated = False
         if visualizer is None:
             visualizer = Visualizer(
                 **config.visuals.model_dump(), on_frame=on_frame
@@ -374,9 +393,15 @@ class Bot:
         if state.screen == ScreenName.IN_GAME:
             # Clears the pending play if this frame shows it landed, so the
             # observation says whether the bot can play now.
+            self._pending_evaluated = False
             self._waiting_for_play(state)
-        else:
+            self._pending_evaluated = True
+        elif state.screen != ScreenName.UNKNOWN:
+            # A transient UNKNOWN frame (UI animation, popup, recognition
+            # flicker) does not prove the card wasn't played; dropping the
+            # guard there unlocked a blind play on the next battle frame.
             self.pending_play = None
+            self._pending_evaluated = False
         frame = next(_frame_numbers)
         now = time.monotonic()
         self._frame_times.append((frame, now))
@@ -507,28 +532,59 @@ class Bot:
     def _waiting_for_play(self, state: State) -> bool:
         """Whether a card the bot played hasn't yet shown as played. Until
         it does, the frames still show it in hand with the elixir unspent,
-        and the bot would play it again."""
+        and the bot would play it again.
+
+        The pending play is evaluated once per frame: the observation and the
+        game step see the same frame, and two confirmations from one frame
+        would defeat the two-frame confirmation rule.
+        """
+        if self._pending_evaluated:
+            self._pending_evaluated = False
+            return self.pending_play is not None
         pending = self.pending_play
         if pending is None:
             return False
         now = time.monotonic()
         if pending.landed(state):
-            logger.debug(
-                f"{pending.card.name} played after "
-                f"{now - pending.started:.2f} seconds."
-            )
-            self.state_reader.record_play(
-                pending.card, pending.tile_x, pending.tile_y, now
-            )
-        elif now < pending.deadline:
+            confirmations = pending.confirmations + 1
+            if confirmations >= PENDING_CONFIRM_FRAMES:
+                logger.debug(
+                    f"{pending.card.name} played and confirmed after "
+                    f"{now - pending.started:.2f} seconds."
+                )
+                self.state_reader.record_play(
+                    pending.card, pending.tile_x, pending.tile_y, now
+                )
+                self.pending_play = None
+                return False
+            # Seen gone once: keep waiting for the next frame to agree.
+            self.pending_play = replace(pending, confirmations=confirmations)
             return True
-        else:
-            logger.debug(
-                f"{pending.card.name} not seen played after "
-                f"{self.play_action_delay} seconds, moving on."
-            )
+        if pending.confirmations:
+            # The card is back in hand on this frame: the earlier frame was a
+            # recognition blip, not a play.
+            self.pending_play = replace(pending, confirmations=0)
+        if now < pending.deadline:
+            return True
+        logger.warning(
+            f"{pending.card.name} tap was not confirmed after "
+            f"{self.play_action_delay:g} seconds (missed tap?); resyncing "
+            "on the next stable frame."
+        )
         self.pending_play = None
         return False
+
+    def _in_countdown(self, state: State) -> bool:
+        """Whether the battle timer shows the pre-match countdown.
+
+        The hand and arena are already on screen before the match starts, so
+        taps sent then are not accepted by the game. A battle timer that is
+        readable at exactly the start (elapsed 0) is the countdown; a timer
+        that is not readable yet does not block, so a bot started mid-battle
+        still plays immediately.
+        """
+        elapsed = game_data.seconds_since_start(state.timer)
+        return elapsed is not None and elapsed <= 0.0
 
     def _handle_game_step(self, state: State) -> None:
         # The bot never waits after a step in a battle: it looks again at
@@ -539,6 +595,8 @@ class Bot:
             self._serve_request(state)
             return
         if self._waiting_for_play(state):
+            return
+        if self._in_countdown(state):
             return
         play = self.policy.choose(state)
         if play is None:
