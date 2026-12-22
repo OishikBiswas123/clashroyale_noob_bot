@@ -354,35 +354,51 @@ function renderDeckSlots(container, cards, tag = "div", editable = false) {
         setTimeout(() => { closeAllDropdowns(); saveDeckSlot(i, input.value); }, 150);
       });
 
-      // Slot 1 (index 0): Evo on/off toggle only.
+      // Slot 1 (index 0): Evo on/off toggle only. Champions can't go here.
       if (i === 0) {
-        const evoBtn = el("button", "deck-evo-toggle " + (isEvo ? "active" : ""));
-        evoBtn.title = isEvo ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
-        evoBtn.textContent = "Evo";
-        evoBtn.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          const now = !isEvo;
-          evoBtn.classList.toggle("active", now);
-          evoBtn.title = now ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
-          saveDeckEvo(0, now);
-        });
-        wrapper.append(input, arrow, dropdown, evoBtn);
+        if (isChampion) {
+          // Champion in slot 1 is invalid — show locked badge.
+          const lockBadge = el("span", "deck-lock-badge");
+          lockBadge.textContent = "Locked";
+          lockBadge.title = "Champion cards can only go in slots 2 and 3";
+          wrapper.append(input, arrow, dropdown, lockBadge);
+        } else {
+          const evoBtn = el("button", "deck-evo-toggle " + (isEvo ? "active" : ""));
+          evoBtn.title = isEvo ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
+          evoBtn.textContent = "Evo";
+          evoBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            const now = !isEvo;
+            evoBtn.classList.toggle("active", now);
+            evoBtn.title = now ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
+            saveDeckEvo(0, now);
+          });
+          wrapper.append(input, arrow, dropdown, evoBtn);
+        }
       }
-      // Slot 2 (index 1): Champion on/off toggle only.
+      // Slot 2 (index 1): Champion locked ON if champion card, else hero toggle.
       else if (i === 1) {
-        const champBtn = el("button", "deck-champ-toggle " + (slot1Champion ? "active" : ""));
-        champBtn.title = slot1Champion ? "Champion: on — click to turn off" : "Champion: off — click to turn on";
-        champBtn.textContent = "Champion";
-        champBtn.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          const now = !slot1Champion;
-          champBtn.classList.toggle("active", now);
-          champBtn.title = now ? "Champion: on — click to turn off" : "Champion: off — click to turn on";
-          saveDeckChampion(now);
-        });
-        wrapper.append(input, arrow, dropdown, champBtn);
+        if (isChampion) {
+          // Champion locked on — can't toggle off.
+          const champLocked = el("button", "deck-champ-toggle active");
+          champLocked.title = "Champion locked on — champion abilities always active";
+          champLocked.textContent = "Champion (locked)";
+          wrapper.append(input, arrow, dropdown, champLocked);
+        } else {
+          const champBtn = el("button", "deck-champ-toggle " + (slot1Champion ? "active" : ""));
+          champBtn.title = slot1Champion ? "Champion: on — click to turn off" : "Champion: off — click to turn on";
+          champBtn.textContent = "Champion";
+          champBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            const now = !slot1Champion;
+            champBtn.classList.toggle("active", now);
+            champBtn.title = now ? "Champion: on — click to turn off" : "Champion: off — click to turn on";
+            saveDeckChampion(now);
+          });
+          wrapper.append(input, arrow, dropdown, champBtn);
+        }
       }
-      // Slot 3 (index 2): Dropdown — normal / evo / champion.
+      // Slot 3 (index 2): Dropdown Normal / Evo / Champion. Champion locks to "champion".
       else if (i === 2) {
         const typeSelect = el("select", "deck-slot3-type");
         typeSelect.title = "Slot 3: normal / evo / champion";
@@ -392,14 +408,22 @@ function renderDeckSlots(container, cards, tag = "div", editable = false) {
         evoOpt.value = "evo";
         const champOpt = el("option", "", "Champion");
         champOpt.value = "champion";
-        [normalOpt, evoOpt, champOpt].forEach(o => {
-          if (o.value === slot2Type) o.selected = true;
-          typeSelect.appendChild(o);
-        });
-        typeSelect.addEventListener("change", (ev) => {
-          ev.stopPropagation();
-          saveDeckSlot3Type(typeSelect.value);
-        });
+        // If champion card, force "champion" and disable select.
+        if (isChampion) {
+          champOpt.selected = true;
+          typeSelect.disabled = true;
+          typeSelect.title = "Champion locked — abilities always active";
+        } else if (slot2Type) {
+          const opt = typeSelect.querySelector('option[value="' + slot2Type + '"]');
+          if (opt) opt.selected = true;
+        }
+        [normalOpt, evoOpt, champOpt].forEach(o => typeSelect.appendChild(o));
+        if (!isChampion) {
+          typeSelect.addEventListener("change", (ev) => {
+            ev.stopPropagation();
+            saveDeckSlot3Type(typeSelect.value);
+          });
+        }
         wrapper.append(input, arrow, dropdown, typeSelect);
       }
       // Slots 4-8 (indices 3-7): no toggles at all.
@@ -504,6 +528,16 @@ async function saveDeckSlot(slot, value) {
       }
     }
     deck[slot] = normalized;
+    // Champion cards can only go in slots 2 and 3 (indices 1 and 2).
+    if (normalized && cardList) {
+      const match = cardList.find(c => c.name === normalized);
+      if (match && match.is_champion && slot !== 1 && slot !== 2) {
+        note.classList.add("error");
+        note.textContent = "Champion cards can only go in slots 2 and 3.";
+        showConfig(await api("GET", "/config"));
+        return;
+      }
+    }
     await api("PATCH", "/config", { bot: { deck } });
     note.classList.remove("error");
     note.textContent = `Slot ${slot + 1} updated.`;

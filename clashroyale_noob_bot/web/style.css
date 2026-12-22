@@ -275,6 +275,14 @@ main {
   font-size: 11px; cursor: pointer;
 }
 
+/* Lock badge for invalid slot placements. */
+.deck-lock-badge {
+  display: inline-block; margin-left: 4px; padding: 1px 6px;
+  background: var(--bad); color: #fff; border-radius: 10px;
+  font-size: 10px; font-weight: 700; line-height: 1;
+  vertical-align: middle;
+}
+
 /* Champion badge on deck slots. */
 .deck-champ-badge {
   display: inline-block; margin-left: 4px; padding: 1px 6px;
