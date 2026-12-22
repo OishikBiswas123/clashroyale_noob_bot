@@ -766,6 +766,55 @@ class PlanCommitment:
         }
 
 
+@dataclass(frozen=True)
+class ChampionAbility:
+    """A champion card's special ability state.
+
+    Champions have a unique activated ability that costs elixir and has its
+    own cooldown. The bot tracks whether the ability is available and when
+    it was last used so it can make informed decisions about when to activate
+    it.
+    """
+
+    card_key: str
+    # Elixir cost to activate the ability.
+    ability_elixir_cost: int
+    # Seconds since the ability was last activated (None if never used).
+    last_used_elapsed: float | None = None
+    # Cooldown in seconds between ability activations.
+    cooldown_seconds: float = 4.0
+    # Whether the ability is currently available to use.
+    available: bool = True
+
+    def can_activate(self, elapsed: float | None, elixir: float) -> bool:
+        """Return True if the ability can be activated right now.
+
+        Requires: ability is available, elapsed time is known, enough elixir,
+        and cooldown has elapsed since last use.
+        """
+        if not self.available:
+            return False
+        if elapsed is None:
+            return False
+        if elixir < self.ability_elixir_cost:
+            return False
+        return not (
+            self.last_used_elapsed is not None
+            and elapsed is not None
+            and elapsed - self.last_used_elapsed < self.cooldown_seconds
+        )
+
+    def record_activation(self, elapsed: float) -> ChampionAbility:
+        """Return a new ChampionAbility with the ability marked as used."""
+        return ChampionAbility(
+            card_key=self.card_key,
+            ability_elixir_cost=self.ability_elixir_cost,
+            last_used_elapsed=elapsed,
+            cooldown_seconds=self.cooldown_seconds,
+            available=True,
+        )
+
+
 @dataclass
 class _PendingIntent:
     card: str
@@ -828,6 +877,7 @@ class BattleEconomy:
         self._cycle_mismatches = 0
         self._unconfirmed_intents = 0
         self._commitment = None
+        self._champion_abilities: dict[str, ChampionAbility] = {}
 
     def _note(self, limitation: str) -> None:
         if limitation not in self._runtime_limitations:
