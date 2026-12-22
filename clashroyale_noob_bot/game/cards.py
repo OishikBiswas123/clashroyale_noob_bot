@@ -35,6 +35,7 @@ class _CardsNamespace:
         BANDIT: Card
         BARBARIAN_BARREL: Card
         BARBARIAN_HUT: Card
+        BARBARIAN_KING: Card
         BARBARIANS: Card
         BATS: Card
         BATTLE_HEALER: Card

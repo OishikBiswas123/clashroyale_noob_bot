@@ -73,6 +73,7 @@ class _UnitsNamespace:
         BANDIT: Unit
         BARBARIAN: Unit
         BARBARIAN_HUT: Unit
+        BARBARIAN_KING: Unit
         BAT: Unit
         BATTLE_HEALER: Unit
         BATTLE_RAM: Unit

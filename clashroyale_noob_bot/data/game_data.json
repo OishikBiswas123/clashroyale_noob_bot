@@ -2212,6 +2212,24 @@
    "units": [
     "zappy"
    ]
+  },
+  "barbarian_king": {
+   "cost": 7,
+   "game_name": "BarbarianKing",
+   "id": 28000027,
+   "rarity": "champion",
+   "summons": [
+    {
+     "count": 1,
+     "game_name": "BarbarianKing",
+     "unit": "barbarian_king"
+    }
+   ],
+   "target_anywhere": false,
+   "type": "troop",
+   "units": [
+    "barbarian_king"
+   ]
   }
  },
  "elixir": {
@@ -4956,6 +4974,29 @@
    "range": 4.5,
    "shield_hitpoints": null,
    "sight_range": 5.0,
+   "speed": 60,
+   "targets_only_buildings": false
+  },
+  "barbarian_king": {
+   "area_damage_radius": null,
+   "attacks_air": false,
+   "attacks_ground": true,
+   "building": false,
+   "collision_radius": 0.8,
+   "damage": 150,
+   "death_damage": null,
+   "deploy_time": 1.0,
+   "first_hit": 0.7,
+   "flying": false,
+   "game_name": "BarbarianKing",
+   "hit_speed": 1.5,
+   "hitpoints": 1375,
+   "lifetime": null,
+   "mass": 10,
+   "projectile": false,
+   "range": 1.2,
+   "shield_hitpoints": null,
+   "sight_range": 5.5,
    "speed": 60,
    "targets_only_buildings": false
   }
