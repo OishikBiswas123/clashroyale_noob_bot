@@ -1,6 +1,5 @@
 MIT License
 
-Copyright (c) [2022] [Peter Batchelor]
 Copyright (c) [2026] [Oishik Biswas]
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
