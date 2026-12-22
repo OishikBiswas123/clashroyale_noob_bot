@@ -28,6 +28,7 @@ from clashroyale_noob_bot.intelligence.economy import (
     BattleEconomy,
     PlanCommitment,
 )
+from clashroyale_noob_bot.intelligence.narrator import narrate
 from clashroyale_noob_bot.intelligence.strategy import (
     DecisionRecord,
     MacroPlan,
@@ -111,6 +112,9 @@ class IntelligencePolicy:
 
     def _record_decision(self, decision: DecisionRecord) -> None:
         payload = decision.to_dict()
+        # Plain-English narration for the dashboard, built only from the
+        # numbers already in the decision payload.
+        payload["narration"] = narrate(payload)
         with self._lock:
             self._latest_decision = decision
             self._latest_payload = payload

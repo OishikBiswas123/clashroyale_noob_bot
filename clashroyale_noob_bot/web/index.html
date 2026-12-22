@@ -9,7 +9,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>clashroyale_noob_bot</title>
-<link rel="stylesheet" href="/style.css?v=3">
+<link rel="stylesheet" href="/style.css?v=4">
 </head>
 <body>
 
@@ -21,17 +21,20 @@
   </div>
   <div class="spacer"></div>
   <span class="pill" id="status" data-status="offline"><span class="dot"></span><span id="status-text">Connecting…</span></span>
+  <span class="pill mode-pill" id="mode-pill" data-mode="observe"><span class="mode-dot"></span><span id="mode-text">Observe</span></span>
   <button class="btn" id="pause" hidden title="Pause or resume (P)">Pause <kbd>P</kbd></button>
   <button class="btn primary" id="startstop" disabled>Start</button>
+  <div class="mode-switch" role="group" aria-label="What the bot may do">
+    <button class="btn small" id="mode-observe" disabled title="Watch and understand the game; never taps">Observe</button>
+    <button class="btn small" id="mode-battle" disabled title="Let the bot play cards and, if enabled, start matches">Start Battling</button>
+    <button class="btn small" id="mode-teach" disabled title="Never taps; records your own play to learn from it">Teach Mode</button>
+  </div>
 </header>
 <div id="banner">Lost connection to the bot. Retrying…</div>
 
 <main>
   <section class="card" id="view" aria-label="What the bot sees">
-    <div class="opp-deck" id="opp-deck" hidden>
-      <div class="head"><span>Their deck</span><span class="right" id="opp-deck-count"></span></div>
-      <ol id="opp-deck-cards" aria-label="The opponent's cards seen this battle"></ol>
-    </div>
+    <h2>Scene <span class="right" id="scene-screen"></span></h2>
     <div class="shot" id="shot">
       <img id="shot-img" alt="The latest screenshot, annotated with the units, towers, cards, elixir and time the bot read">
       <div class="empty"><span id="shot-msg">Start the bot to see what it sees.</span>
@@ -39,61 +42,98 @@
     </div>
   </section>
 
-  <section class="card" id="logs">
-    <h2>Logs
-      <span class="right log-tools">
-        <input type="search" id="log-filter" placeholder="Filter" aria-label="Filter logs">
-        <button class="btn small" id="log-clear">Clear</button>
-      </span>
-    </h2>
-    <div class="log-wrap"><div id="log" role="log" aria-live="off"></div></div>
-  </section>
+  <aside class="side-col">
+    <section class="card" id="my-deck-card">
+      <h2>My Deck <span class="right"><span id="my-deck-count" class="deck-count"></span> <button class="btn small" id="deck-copy" disabled>Copy Deck</button></span></h2>
+      <div class="body">
+        <div class="deck-grid" id="deck" data-key="bot.deck" aria-label="My deck"></div>
+        <div class="note" id="deck-copy-note">Open your deck in Clash Royale with all 8 cards visible, then press Copy Deck.</div>
+      </div>
+    </section>
+
+    <section class="card" id="opp-deck-card">
+      <h2>Opponent Deck <span class="right" id="opp-deck-count"></span></h2>
+      <div class="body">
+        <ol class="deck-grid" id="opp-deck-cards" aria-label="The opponent's deck, filling in as cards are confirmed"></ol>
+        <div class="note" id="opp-deck-note">Fills in as cards and spells are confirmed on screen.</div>
+      </div>
+    </section>
+
+    <section class="card" id="elixir-card">
+      <h2>Elixir</h2>
+      <div class="body elixir-grid">
+        <div class="elixir-box mine">
+          <div class="elixir-label">Mine</div>
+          <div class="elixir-big" id="elixir-mine">—</div>
+          <div class="elixir-sub">Spent <b id="elixir-spent">0.0</b> · Wasted <b id="elixir-wasted">0.0</b></div>
+        </div>
+        <div class="elixir-box opp">
+          <div class="elixir-label">Opponent</div>
+          <div class="elixir-big" id="elixir-opp">—</div>
+          <div class="elixir-sub" id="elixir-opp-note">One exact number from every observed play.</div>
+        </div>
+      </div>
+    </section>
+  </aside>
 
   <section class="card" id="intelligence">
     <h2>Intelligence
       <span class="right"><button class="btn small" id="intel-refresh">Refresh</button></span>
     </h2>
-    <div class="body intel-grid">
-      <div class="intel-panel">
-        <h3>Catalog &amp; provenance</h3>
-        <div id="intel-catalog-summary" class="kv"></div>
-        <details class="intel-details">
-          <summary>Sources, statuses and gaps</summary>
-          <pre id="intel-catalog-sources">Loading…</pre>
-        </details>
+    <div class="body">
+      <div class="narration">
+        <div class="nar-headline" id="nar-headline">Waiting for a calculated decision…</div>
+        <ul id="nar-details" class="nar-details"></ul>
+        <div class="note" id="nar-meta"></div>
       </div>
-      <div class="intel-panel">
-        <h3>Latest decision</h3>
-        <div id="intel-decision-mode" class="note"></div>
-        <div id="intel-decision-chosen" class="intel-chosen"></div>
-        <div id="intel-decision-error" class="intel-error"></div>
-        <ol id="intel-decision-candidates" class="intel-candidates"></ol>
-        <ul id="intel-decision-explanation" class="intel-list"></ul>
-        <ul id="intel-decision-endgame" class="intel-list"></ul>
-        <ul id="intel-decision-sacrifice" class="intel-list"></ul>
-      </div>
-      <div class="intel-panel wide">
-        <h3>Simulate scenario</h3>
-        <label class="field"><span>Scenario JSON (allies, enemies, towers, spells, duration, dt)</span>
-          <textarea id="intel-scenario" rows="8" spellcheck="false"></textarea></label>
-        <div class="intel-actions">
-          <label class="field inline"><span>Elixir spent</span>
-            <input type="number" id="intel-elixir" min="0" step="1" value="0"></label>
-          <button class="btn small" id="intel-simulate">Run simulation</button>
+      <h3 class="section-title">Decision log</h3>
+      <ol id="nar-feed" class="nar-feed" aria-live="polite"></ol>
+
+      <details class="advanced" id="advanced">
+        <summary>Advanced — maths, simulator, catalogue and battle economy</summary>
+        <div class="intel-grid">
+          <div class="intel-panel">
+            <h3>Catalog &amp; provenance</h3>
+            <div id="intel-catalog-summary" class="kv"></div>
+            <details class="intel-details">
+              <summary>Sources, statuses and gaps</summary>
+              <pre id="intel-catalog-sources">Loading…</pre>
+            </details>
+          </div>
+          <div class="intel-panel">
+            <h3>Latest decision maths</h3>
+            <div id="intel-decision-mode" class="note"></div>
+            <div id="intel-decision-chosen" class="intel-chosen"></div>
+            <div id="intel-decision-error" class="intel-error"></div>
+            <ol id="intel-decision-candidates" class="intel-candidates"></ol>
+            <ul id="intel-decision-explanation" class="intel-list"></ul>
+            <ul id="intel-decision-endgame" class="intel-list"></ul>
+            <ul id="intel-decision-sacrifice" class="intel-list"></ul>
+          </div>
+          <div class="intel-panel wide">
+            <h3>Simulate scenario</h3>
+            <label class="field"><span>Scenario JSON (allies, enemies, towers, spells, duration, dt)</span>
+              <textarea id="intel-scenario" rows="8" spellcheck="false"></textarea></label>
+            <div class="intel-actions">
+              <label class="field inline"><span>Elixir spent</span>
+                <input type="number" id="intel-elixir" min="0" step="1" value="0"></label>
+              <button class="btn small" id="intel-simulate">Run simulation</button>
+            </div>
+            <pre id="intel-sim-result">Run a scenario to see its simulated outcome, towers and modelling gaps.</pre>
+          </div>
+          <div class="intel-panel wide">
+            <h3>Battle economy</h3>
+            <div id="intel-economy-mode" class="note"></div>
+            <div id="intel-economy-summary" class="kv"></div>
+            <ul id="intel-economy-plays" class="intel-list"></ul>
+            <ul id="intel-economy-cycle" class="intel-list"></ul>
+            <ul id="intel-economy-opponent" class="intel-list"></ul>
+            <ul id="intel-economy-commitment" class="intel-list"></ul>
+            <ul id="intel-economy-assumptions" class="intel-list"></ul>
+            <ul id="intel-economy-limitations" class="intel-list"></ul>
+          </div>
         </div>
-        <pre id="intel-sim-result">Run a scenario to see its simulated outcome, towers and modelling gaps.</pre>
-      </div>
-      <div class="intel-panel wide">
-        <h3>Battle economy</h3>
-        <div id="intel-economy-mode" class="note"></div>
-        <div id="intel-economy-summary" class="kv"></div>
-        <ul id="intel-economy-plays" class="intel-list"></ul>
-        <ul id="intel-economy-cycle" class="intel-list"></ul>
-        <ul id="intel-economy-opponent" class="intel-list"></ul>
-        <ul id="intel-economy-commitment" class="intel-list"></ul>
-        <ul id="intel-economy-assumptions" class="intel-list"></ul>
-        <ul id="intel-economy-limitations" class="intel-list"></ul>
-      </div>
+      </details>
     </div>
   </section>
 
@@ -288,20 +328,22 @@
           <label class="field"><span>Elixir spent (penalty)</span>
             <input type="number" data-key="intelligence.weights.elixir_spent" min="0" step="0.05"></label>
         </fieldset>
-        <fieldset class="deck-fieldset">
-          <legend>Deck</legend>
-          <div class="deck-grid" id="deck" data-key="bot.deck"></div>
-          <div class="deck-actions">
-            <button class="btn small" id="deck-copy">Copy from current hand</button>
-            <span id="deck-copy-note" class="note"></span>
-          </div>
-        </fieldset>
       </form>
       <div class="settings-foot">
         <button class="btn" id="save">Save to config.yaml</button>
         <span class="note" id="settings-note">Changes apply straight away, and last until the bot is closed unless saved.</span>
       </div>
     </div>
+  </section>
+
+  <section class="card" id="logs">
+    <h2>Logs
+      <span class="right log-tools">
+        <input type="search" id="log-filter" placeholder="Filter" aria-label="Filter logs">
+        <button class="btn small" id="log-clear">Clear</button>
+      </span>
+    </h2>
+    <div class="log-wrap"><div id="log" role="log" aria-live="off"></div></div>
   </section>
 </main>
 

@@ -8,9 +8,16 @@ const STATUS_TEXT = {
   stopped: "Stopped", running: "Running", paused: "Paused",
   stopping: "Stopping…", offline: "Disconnected",
 };
+const MODE_TEXT = {
+  observe: "Observe", battle: "Battling", teach: "Teach",
+};
 
 let status = "offline";
+let mode = "observe";
 let config = null;
+let latestState = null;
+let latestEconomy = null;
+let lastNarrationKey = "";
 
 $("logo")?.addEventListener("error", (e) => e.currentTarget.remove());
 $("settings").addEventListener("submit", (e) => e.preventDefault());
@@ -21,14 +28,21 @@ function pretty(name) {
   return name ? name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "?";
 }
 
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 let toastTimer;
 function toast(message, isError = false) {
-  const el = $("toast");
-  el.textContent = message;
-  el.classList.toggle("error", isError);
-  el.classList.add("show");
+  const box = $("toast");
+  box.textContent = message;
+  box.classList.toggle("error", isError);
+  box.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), isError ? 5000 : 2500);
+  toastTimer = setTimeout(() => box.classList.remove("show"), isError ? 5000 : 2500);
 }
 
 async function api(method, path, body) {
@@ -84,7 +98,11 @@ function stream(path, { binary = false, onMessage, onOpen, onClose }) {
   };
 }
 
-// ---- Status and controls ------------------------------------------------
+// ---- Status, mode and controls -------------------------------------------
+
+function isActive() {
+  return status === "running" || status === "paused";
+}
 
 function showStatus(next) {
   status = next;
@@ -92,7 +110,7 @@ function showStatus(next) {
   pill.dataset.status = next;
   $("status-text").textContent = STATUS_TEXT[next] ?? next;
 
-  const active = next === "running" || next === "paused";
+  const active = isActive();
   const startStop = $("startstop");
   startStop.disabled = next === "stopping" || next === "offline";
   startStop.textContent = next === "stopping" ? "Stopping…" : active ? "Stop" : "Start";
@@ -105,24 +123,61 @@ function showStatus(next) {
 
   $("banner").classList.toggle("show", next === "offline");
   showSettingsNote();
+  updateModeButtons();
   if (!active) {
-    drawOpponentDeck(null);
+    drawOpponentDeck([]);
+    clearShot();
   }
   syncFrames();
 }
 
+function showMode(next) {
+  if (next?.mode) mode = next.mode;
+  if (next?.status) showStatus(next.status);
+  updateModeButtons();
+}
+
+function updateModeButtons() {
+  const active = isActive();
+  $("mode-pill").dataset.mode = mode;
+  $("mode-text").textContent = MODE_TEXT[mode] ?? mode;
+  for (const name of ["observe", "battle", "teach"]) {
+    const button = $(`mode-${name}`);
+    if (!button) continue;
+    button.disabled = !active;
+    button.classList.toggle("active", mode === name);
+    button.setAttribute("aria-pressed", String(mode === name));
+  }
+  $("deck-copy").disabled = !active || $("deck-copy").dataset.busy === "1";
+}
+
+async function refreshMode() {
+  try {
+    showMode(await api("GET", "/mode"));
+  } catch {
+    // Status stream will report the offline state.
+  }
+}
+
 async function control(action) {
   try {
-    showStatus((await api("POST", `/${action}`)).status);
+    const result = await api("POST", `/${action}`);
+    if (result?.status) showStatus(result.status);
+    if (result?.mode) showMode(result);
+    if (action === "start") await refreshMode();
+    if (action === "stop") await refreshMode();
   } catch (e) {
     toast(e.message, true);
   }
 }
 
 $("startstop").onclick = () => {
-  if (status === "running" || status === "paused") control("stop");
+  if (isActive()) control("stop");
   else if (status === "stopped") control("start");
 };
+$("mode-observe").onclick = () => control("observe");
+$("mode-battle").onclick = () => control("battle");
+$("mode-teach").onclick = () => control("teach");
 function togglePause() {
   if (status === "running") control("pause");
   else if (status === "paused") control("resume");
@@ -141,131 +196,20 @@ document.addEventListener("keydown", (e) => {
 const fields = [...document.querySelectorAll("[data-key]")].filter(
   (el) => el.dataset.key !== "bot.deck"
 );
-const deckBox = $("deck");
-let allCards = [];
 
 function getPath(obj, key) {
   return key.split(".").reduce((o, k) => o?.[k], obj);
 }
 
-function valueOf(el) {
-  if (el.type === "checkbox") return el.checked;
-  if (el.type === "number") return Math.round(parseFloat(el.value) * 100) / 100;
-  return el.value;
-}
-
-function buildDeckSelects(cards) {
-  deckBox.replaceChildren();
-  for (let i = 0; i < DECK_SIZE; i++) {
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", `Deck card ${i + 1}`);
-    for (const name of cards) {
-      const opt = document.createElement("option");
-      opt.value = name;
-      opt.textContent = pretty(name);
-      select.append(opt);
-    }
-    select.addEventListener("change", () => pushDeckSlot(i, select.value));
-    deckBox.append(select);
-  }
-}
-
-function showDeck(deck) {
-  if (!Array.isArray(deck)) return;
-  if (deckBox.childElementCount !== DECK_SIZE) {
-    buildDeckSelects(allCards.length ? allCards : deck);
-  }
-  for (let i = 0; i < DECK_SIZE; i++) {
-    const select = deckBox.children[i];
-    if (select && deck[i] !== undefined) select.value = deck[i];
-  }
-}
-
-async function pushDeckSlot(index, chosen) {
-  if (!config?.bot?.deck) return;
-  const next = [...config.bot.deck];
-  if (next[index] === chosen) return;
-  const existing = next.indexOf(chosen);
-  if (existing !== -1) next[existing] = next[index];
-  next[index] = chosen;
-  try {
-    showConfig(await api("PATCH", "/config", { bot: { deck: next } }));
-  } catch (e) {
-    toast(e.message, true);
-    try {
-      showConfig(await api("GET", "/config"));
-    } catch {
-      // Server unreachable; keep current UI state until reconnect.
-    }
-  }
-}
-
-async function copyDeckFromHand() {
-  const note = $("deck-copy-note");
-  try {
-    const state = await api("GET", "/state");
-    const battle = state?.battle;
-    if (!battle) {
-      note.textContent = "No battle state yet – start a battle first.";
-      note.classList.add("error");
-      return;
-    }
-    const cards = [];
-    if (battle.next_card) cards.push(battle.next_card);
-    for (const slot of battle.hand ?? []) {
-      if (slot.card) cards.push(slot.card);
-    }
-    // Deduplicate while preserving order.
-    const seen = new Set();
-    const unique = [];
-    for (const c of cards) {
-      if (!seen.has(c)) {
-        seen.add(c);
-        unique.push(c);
-      }
-    }
-    if (unique.length === 0) {
-      note.textContent = "No cards visible in hand yet.";
-      note.classList.add("error");
-      return;
-    }
-    const deck = [...config.bot.deck];
-    let filled = 0;
-    for (let i = 0; i < DECK_SIZE && filled < unique.length; i++) {
-      deck[i] = unique[filled];
-      const select = deckBox.children[i];
-      if (select) select.value = unique[filled];
-      filled++;
-    }
-    note.textContent = `Copied ${filled} card(s) from current hand.`;
-    note.classList.remove("error");
-    await api("PATCH", "/config", { bot: { deck } });
-  } catch (e) {
-    note.textContent = `Copy failed: ${e.message}`;
-    note.classList.add("error");
-  }
-}
-
-$("deck-copy")?.addEventListener("click", () => {
-  void copyDeckFromHand();
-});
-
-function showConfig(next) {
-  config = next;
-  for (const el of fields) {
-    // Leave the field being typed in alone.
-    if (el === document.activeElement && el.type !== "checkbox") continue;
-    const value = getPath(config, el.dataset.key);
-    if (el.type === "checkbox") el.checked = Boolean(value);
-    else el.value = value;
-  }
-  showDeck(config?.bot?.deck);
-  showShotMessage();
+function valueOf(node) {
+  if (node.type === "checkbox") return node.checked;
+  if (node.type === "number") return Math.round(parseFloat(node.value) * 100) / 100;
+  return node.value;
 }
 
 function showSettingsNote() {
   const note = $("settings-note");
-  const active = status === "running" || status === "paused";
+  const active = isActive();
   note.classList.toggle("warn", active);
   note.textContent = active
     ? "The running bot keeps its settings, apart from the log level. Stop and start it to use the rest."
@@ -284,16 +228,16 @@ function changeFor(key, value) {
   return root;
 }
 
-async function pushSetting(el) {
-  const value = valueOf(el);
+async function pushSetting(node) {
+  const value = valueOf(node);
   if (Number.isNaN(value)) { showConfig(config); return; }
-  if (value === getPath(config, el.dataset.key)) return;
+  if (value === getPath(config, node.dataset.key)) return;
   try {
-    showConfig(await api("PATCH", "/config", changeFor(el.dataset.key, value)));
+    showConfig(await api("PATCH", "/config", changeFor(node.dataset.key, value)));
   } catch (e) {
     toast(e.message, true);
     // Back to the value still in use.
-    if (document.activeElement === el) el.blur();
+    if (document.activeElement === node) node.blur();
     try {
       showConfig(await api("GET", "/config"));
     } catch {
@@ -302,10 +246,10 @@ async function pushSetting(el) {
   }
 }
 
-for (const el of fields) {
-  el.addEventListener("change", () => pushSetting(el));
-  if (el.type === "text") {
-    el.addEventListener("keydown", (e) => { if (e.key === "Enter") el.blur(); });
+for (const node of fields) {
+  node.addEventListener("change", () => pushSetting(node));
+  if (node.type === "text") {
+    node.addEventListener("keydown", (e) => { if (e.key === "Enter") node.blur(); });
   }
 }
 
@@ -318,33 +262,116 @@ $("save").onclick = async () => {
   }
 };
 
-// ---- Opponent's deck -----------------------------------------------------
+// ---- Decks ---------------------------------------------------------------
 
-const SPELLS_NOTE = "Worked out from the units they put down, so spells never show up.";
-
-/** Their cards seen so far this battle, in the order they were seen, then
- *  a "?" for each card not seen yet. */
-function drawOpponentDeck(battle) {
-  $("opp-deck").hidden = !battle;
-  if (!battle) return;
-  const known = battle.opponent_cards;
-  const items = known.map((name) => {
-    const li = el("li", "", pretty(name));
-    li.title = pretty(name);
-    return li;
-  });
-  for (let i = known.length; i < DECK_SIZE; i++) {
-    const li = el("li", "unknown", "?");
-    li.title = `Not seen yet. ${SPELLS_NOTE}`;
-    items.push(li);
+function renderDeckSlots(container, cards, tag = "div") {
+  const known = Array.isArray(cards) ? cards : [];
+  const nodes = [];
+  for (let i = 0; i < DECK_SIZE; i++) {
+    const name = known[i];
+    const slot = el(tag, name ? "deck-slot filled" : "deck-slot unknown", name ? pretty(name) : "?");
+    slot.title = name ? pretty(name) : "Not confirmed yet";
+    nodes.push(slot);
   }
-  $("opp-deck-cards").replaceChildren(...items);
-  const count = $("opp-deck-count");
-  count.textContent = `${known.length} of ${DECK_SIZE} seen`;
-  count.title = SPELLS_NOTE;
+  container.replaceChildren(...nodes);
 }
 
-// ---- Battle ---------------------------------------------------------------
+function renderMyDeck(deck) {
+  renderDeckSlots($("deck"), deck);
+  const known = Array.isArray(deck) ? deck.filter(Boolean) : [];
+  $("my-deck-count").textContent = `${known.length} of ${DECK_SIZE}`;
+}
+
+function drawOpponentDeck(cards) {
+  const seen = [];
+  for (const name of Array.isArray(cards) ? cards : []) {
+    if (name && !seen.includes(name)) seen.push(name);
+  }
+  renderDeckSlots($("opp-deck-cards"), seen, "li");
+  $("opp-deck-count").textContent = `${seen.length} of ${DECK_SIZE} confirmed`;
+}
+
+async function copyDeck() {
+  const note = $("deck-copy-note");
+  const button = $("deck-copy");
+  if (button.dataset.busy === "1") return;
+  button.dataset.busy = "1";
+  button.disabled = true;
+  note.classList.remove("error");
+  note.textContent = "Reading the deck screen…";
+  try {
+    const result = await api("POST", "/deck/copy");
+    showConfig(await api("GET", "/config"));
+    const confidence = typeof result.confidence === "number"
+      ? ` (${Math.round(result.confidence * 100)}% confidence, ${result.source})` : "";
+    note.textContent = `${result.note || "Deck copied."}${confidence}`;
+    toast("Deck copied into the bot");
+  } catch (e) {
+    note.textContent = e.message;
+    note.classList.add("error");
+    toast(e.message, true);
+  } finally {
+    button.dataset.busy = "";
+    updateModeButtons();
+  }
+}
+
+$("deck-copy").addEventListener("click", () => { void copyDeck(); });
+
+function showConfig(next) {
+  config = next;
+  for (const node of fields) {
+    // Leave the field being typed in alone.
+    if (node === document.activeElement && node.type !== "checkbox") continue;
+    const value = getPath(config, node.dataset.key);
+    if (node.type === "checkbox") node.checked = Boolean(value);
+    else node.value = value;
+  }
+  renderMyDeck(config?.bot?.deck);
+  showShotMessage();
+}
+
+// ---- Elixir --------------------------------------------------------------
+
+function formatElixir(value, fixed = 1) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return fixed === 0 ? String(Math.round(value)) : value.toFixed(fixed);
+}
+
+function updateElixirUI() {
+  const battle = latestState?.battle;
+  const own = latestEconomy?.own ?? {};
+  const opp = latestEconomy?.opponent ?? {};
+  const mine = battle ? battle.elixir : own.elixir;
+  $("elixir-mine").textContent = formatElixir(mine, battle ? 0 : 1);
+  $("elixir-spent").textContent = Number(own.spent ?? 0).toFixed(1);
+  $("elixir-wasted").textContent = Number(own.wasted ?? 0).toFixed(1);
+
+  const oppBig = $("elixir-opp");
+  const oppNote = $("elixir-opp-note");
+  const box = oppBig.closest(".elixir-box");
+  box.classList.remove("uncertain");
+  const exact = opp.elixir_exact;
+  const uncertainty = Number(opp.uncertainty_elixir ?? 0);
+  if (typeof exact === "number" && Number.isFinite(exact)) {
+    oppBig.textContent = exact.toFixed(1);
+    if (uncertainty > 0.001) {
+      box.classList.add("uncertain");
+      oppNote.textContent = `Give or take ${uncertainty.toFixed(2)} from unconfirmed plays.`;
+    } else {
+      oppNote.textContent = "Exact — every observed play is accounted for.";
+    }
+  } else if (typeof opp.elixir_high === "number" && Number.isFinite(opp.elixir_high)) {
+    box.classList.add("uncertain");
+    oppBig.textContent = `≤ ${opp.elixir_high.toFixed(1)}`;
+    oppNote.textContent = "Only bounded until a play is read.";
+  } else {
+    oppBig.textContent = "—";
+    oppNote.textContent = "No opponent elixir read yet.";
+  }
+}
+
+// ---- Battle / scene -------------------------------------------------------
 
 const SCREENS = {
   lobby: "In the lobby.",
@@ -352,15 +379,7 @@ const SCREENS = {
   unknown: "On a screen the bot doesn't recognise.",
 };
 
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
 // States come every frame; draw at most once per animation frame.
-let latestState = null;
 let drawQueued = false;
 stream("/states", {
   onMessage(state) {
@@ -369,8 +388,13 @@ stream("/states", {
     drawQueued = true;
     requestAnimationFrame(() => {
       drawQueued = false;
-      if (status !== "running" && status !== "paused") return;
-      drawOpponentDeck(latestState?.battle);
+      const battle = latestState?.battle;
+      const label = battle ? "In battle" : (SCREENS[latestState?.screen] ?? latestState?.screen ?? "");
+      $("scene-screen").textContent = isActive() ? label : "";
+      if (!isActive()) return;
+      const known = battle?.opponent_cards ?? latestEconomy?.opponent?.cards_seen ?? [];
+      drawOpponentDeck(known);
+      updateElixirUI();
       if (!$("shot").classList.contains("live")) showShotMessage();
     });
   },
@@ -397,7 +421,7 @@ function clearShot() {
 
 /** Open the frame socket while it's wanted, close it otherwise. */
 function syncFrames() {
-  const want = status === "running" || status === "paused";
+  const want = isActive();
   if (want && !stopFrames) {
     stopFrames = stream("/frames", {
       binary: true,
@@ -429,7 +453,7 @@ function syncFrames() {
 }
 
 function showShotMessage() {
-  const active = status === "running" || status === "paused";
+  const active = isActive();
   const annotating = Boolean(config?.visuals?.show_images);
   let message;
   if (!active) message = "Start the bot to see what it sees.";
@@ -517,14 +541,57 @@ const DEFAULT_SCENARIO = {
   dt: 0.1,
 };
 
+function renderNarration(snapshot) {
+  const decision = snapshot?.decision;
+  const narration = decision?.narration;
+  const headlineEl = $("nar-headline");
+  const detailsEl = $("nar-details");
+  const metaEl = $("nar-meta");
+  if (!snapshot?.available || !decision) {
+    headlineEl.textContent = "Waiting for a calculated decision…";
+    detailsEl.replaceChildren();
+    metaEl.textContent = snapshot?.error ? `Last evaluation error: ${snapshot.error}` : "";
+    return;
+  }
+  let headline;
+  let details = [];
+  if (narration && typeof narration === "object") {
+    headline = String(narration.headline || "Calculated a decision.");
+    details = Array.isArray(narration.details) ? narration.details.map(String) : [];
+    const caveats = Array.isArray(narration.caveats) ? narration.caveats : [];
+    metaEl.textContent = [
+      narration.provenance,
+      caveats.length ? `Caveats: ${caveats.join(" ")}` : "",
+    ].filter(Boolean).join(" ");
+  } else {
+    headline = decision.chosen ? "Calculated a play." : "I'm holding elixir this frame.";
+    metaEl.textContent = "";
+  }
+  headlineEl.textContent = headline;
+  detailsEl.replaceChildren(...details.map((line) => el("li", "", line)));
+
+  const key = [headline, ...details].join("\n");
+  if (key === lastNarrationKey) return;
+  lastNarrationKey = key;
+  const at = snapshot.updated_at ? new Date(snapshot.updated_at * 1000) : new Date();
+  const item = el("li", "nar-item");
+  const head = el("div", "nar-item-head");
+  head.append(el("span", "nar-time", at.toLocaleTimeString([], { hour12: false })), " ", headline);
+  item.append(head);
+  if (details.length) item.append(el("div", "nar-item-detail", details.join(" ")));
+  const feed = $("nar-feed");
+  feed.prepend(item);
+  while (feed.childElementCount > 40) feed.lastElementChild.remove();
+}
+
 function catalogRows(data) {
   const statuses = Object.entries(data.knowledge_status ?? {})
     .map(([name, count]) => `${name}: ${count}`)
     .join(", ") || "none";
   const gaps = Object.keys(data.missing_primary_fields ?? {});
   const coverage = data.field_coverage ?? {};
-  const unknownFieldCount = (fields) =>
-    Object.values(fields ?? {}).reduce(
+  const unknownFieldCount = (fieldsObj) =>
+    Object.values(fieldsObj ?? {}).reduce(
       (total, entry) => total + (entry.unknown ?? 0), 0);
   return [
     ["Cards loaded", data.cards],
@@ -566,8 +633,9 @@ function renderIntelligenceCatalog(data) {
 }
 
 function renderIntelligenceDecision(snapshot) {
-  const mode = snapshot?.mode ?? "off";
-  $("intel-decision-mode").textContent = INTEL_MODE_TEXT[mode] ?? `Mode: ${mode}`;
+  renderNarration(snapshot);
+  const nextMode = snapshot?.mode ?? "off";
+  $("intel-decision-mode").textContent = INTEL_MODE_TEXT[nextMode] ?? `Mode: ${nextMode}`;
   $("intel-decision-error").textContent = snapshot?.error
     ? `Last evaluation error: ${snapshot.error}` : "";
   const chosenEl = $("intel-decision-chosen");
@@ -577,12 +645,23 @@ function renderIntelligenceDecision(snapshot) {
     chosenEl.textContent = "No decision yet. Run the bot with bot.policy builtin and intelligence.mode shadow or active.";
     candidatesEl.replaceChildren();
     explanationEl.replaceChildren();
+    $("intel-decision-endgame").replaceChildren();
+    $("intel-decision-sacrifice").replaceChildren();
     return;
   }
   const decision = snapshot.decision;
   const chosen = decision.chosen;
   const chosenPlan = decision.chosen_plan;
-  if (chosenPlan) {
+  const chosenMacro = decision.chosen_macro_plan;
+  if (chosenMacro) {
+    const steps = Array.isArray(chosenMacro.steps) ? chosenMacro.steps : [];
+    const first = steps[0] ?? chosen ?? {};
+    chosenEl.textContent = `Plan ${chosenMacro.label ?? "macro"} — starting ${pretty(first.card_key)} at (${first.tile_x}, ${first.tile_y}) — plan score ${Number(chosenMacro.score ?? 0).toFixed(2)}, total cost ${chosenMacro.total_cost ?? "?"} (${steps.length} step(s))`;
+    chosenEl.title = [
+      ...(chosen?.explanation ?? []),
+      ...(chosenMacro.explanation ?? []),
+    ].join("\n");
+  } else if (chosenPlan) {
     const first = chosenPlan.first;
     const followUp = chosenPlan.follow_up;
     chosenEl.textContent = `Plan ${chosenPlan.label} — playing ${pretty(first.card_key)} at (${first.tile_x}, ${first.tile_y}) — plan score ${Number(chosenPlan.score).toFixed(2)}, total cost ${chosenPlan.total_cost}`;
@@ -623,9 +702,9 @@ function renderIntelligenceDecision(snapshot) {
       lines.push(`Urgent reasons: ${defense.urgent_reasons.join(", ")}.`);
     }
     if (defense.best) {
-      const b = defense.best;
+      const best = defense.best;
       lines.push(
-        `Best defense: ${pretty(b.card_key)} at (${b.tile_x}, ${b.tile_y}) — prevents ${Number(b.prevented_damage ?? 0).toFixed(0)} tower HP (${Number(b.prevented_per_elixir ?? 0).toFixed(1)} HP/elixir, net ${Number(b.net_hp_value ?? 0).toFixed(0)}) for ${b.cost} elixir.`
+        `Best defense: ${pretty(best.card_key)} at (${best.tile_x}, ${best.tile_y}) — prevents ${Number(best.prevented_damage ?? 0).toFixed(0)} tower HP (${Number(best.prevented_per_elixir ?? 0).toFixed(1)} HP/elixir, net ${Number(best.net_hp_value ?? 0).toFixed(0)}) for ${best.cost} elixir.`
       );
     }
     if (defense.accepted_damage != null) {
@@ -648,12 +727,21 @@ function renderIntelligenceDecision(snapshot) {
       );
     }
   }
+  const responses = decision.opponent_responses ?? {};
+  const responseEntries = Object.entries(responses).filter(
+    ([, value]) => value && typeof value === "object" && value.best_response
+  );
+  if (responseEntries.length) {
+    lines.push(
+      `Opponent-response risk: ${responseEntries.length} candidate(s) priced against the worst affordable reply (weight ${Number(responses.risk_weight ?? 0).toFixed(2)}).`
+    );
+  }
   const endgame = decision.endgame ?? {};
   if (endgame.enabled) {
     const endgameEl = $("intel-decision-endgame");
     const phase = endgame.in_overtime === true ? "overtime" : `${Number(endgame.time_left ?? 0).toFixed(0)}s left`;
     endgameEl.replaceChildren(
-      el("li", "", `Endgame: ${phase} (${endgame.elixir_phase ?? "—"}), our tower HP ${Number(endgame.tower_hp_lead).toFixed(0)} HP (${Number(endgame.tower_hp_lead_fraction * 100).toFixed(0)}% of a princess tower), ${endgame.behind === true ? "behind" : endgame.ahead === true ? "ahead" : "level"}.`),
+      el("li", "", `Endgame: ${phase} (${endgame.elixir_phase ?? "—"}), our tower HP ${Number(endgame.ally_total_hp ?? 0).toFixed(0)} HP, their tower HP ${Number(endgame.enemy_total_hp ?? 0).toFixed(0)} HP, ${endgame.behind === true ? "behind" : endgame.ahead === true ? "ahead" : "level"}.`),
       el("li", "", `Tower-damage terms scaled by ${Number(endgame.damage_multiplier ?? 1).toFixed(2)}, defense threshold scaled by ${Number(endgame.defense_factor ?? 1).toFixed(2)}.`),
     );
   } else {
@@ -763,7 +851,8 @@ function renderIntelligenceEconomy(economy) {
   opponentEl.replaceChildren(
     el("li", "", `Opponent deck known: ${opponent.deck_known_count ?? 0} of ${opponent.deck_complete === true ? "complete" : "incomplete"}`),
     el("li", "", `Cards seen: ${Array.isArray(opponent.cards_seen) ? opponent.cards_seen.join(", ") : "—"}`),
-    el("li", "", `Elixir: [${opponent.elixir_low ?? "—"}, ${opponent.elixir_high ?? "—"}]`),
+    el("li", "", `Exact elixir: ${opponent.elixir_exact ?? "—"} (±${Number(opponent.uncertainty_elixir ?? 0).toFixed(2)})`),
+    el("li", "", `Elixir bounds: [${opponent.elixir_low ?? "—"}, ${opponent.elixir_high ?? "—"}]`),
     el("li", "", `Waste: [${opponent.waste_low ?? "—"}, ${opponent.waste_high ?? "—"}]`),
     el("li", "", `Unseen budget: ${Number(opponent.unseen_cost_budget ?? 0).toFixed(1)}`),
     el("li", "", `Timing uncertainty: ${Number(opponent.timing_uncertainty ?? 0).toFixed(1)}s`),
@@ -796,6 +885,20 @@ function renderIntelligenceEconomy(economy) {
   );
 }
 
+async function refreshEconomy() {
+  try {
+    latestEconomy = await api("GET", "/intelligence/economy");
+    renderIntelligenceEconomy(latestEconomy);
+    updateElixirUI();
+    const battle = latestState?.battle;
+    if (!battle && isActive() && Array.isArray(latestEconomy?.opponent?.cards_seen)) {
+      drawOpponentDeck(latestEconomy.opponent.cards_seen);
+    }
+  } catch {
+    // Transient failure; the next poll tries again.
+  }
+}
+
 async function refreshIntelligence() {
   try {
     const [catalog, decision, economy] = await Promise.all([
@@ -805,7 +908,9 @@ async function refreshIntelligence() {
     ]);
     renderIntelligenceCatalog(catalog);
     renderIntelligenceDecision(decision);
+    latestEconomy = economy;
     renderIntelligenceEconomy(economy);
+    updateElixirUI();
   } catch (e) {
     $("intel-decision-error").textContent = e.message;
     $("intel-economy-mode").textContent = `Economy unavailable: ${e.message}`;
@@ -839,38 +944,37 @@ $("intel-simulate").onclick = async () => {
 $("intel-scenario").value = JSON.stringify(DEFAULT_SCENARIO, null, 2);
 refreshIntelligence();
 setInterval(() => {
-  if (status === "running" || status === "paused") refreshIntelligence();
-}, 3000);
+  if (isActive()) refreshIntelligence();
+}, 2500);
+setInterval(() => {
+  if (isActive()) refreshEconomy();
+}, 1000);
 
 // ---- Events: status, config and logs --------------------------------------
 
 stream("/events", {
   async onOpen() {
     try {
-      const [cfg, meta] = await Promise.all([
+      const [cfg, currentMode] = await Promise.all([
         api("GET", "/config"),
-        api("GET", "/meta"),
+        api("GET", "/mode"),
       ]);
-      if (Array.isArray(meta?.cards)) {
-        const nextCards = meta.cards.map((c) => c.name);
-        const changed =
-          nextCards.length !== allCards.length ||
-          nextCards.some((name, i) => name !== allCards[i]);
-        if (changed || deckBox.childElementCount !== DECK_SIZE) {
-          allCards = nextCards;
-          buildDeckSelects(allCards);
-        }
-      }
       showConfig(cfg);
+      showMode(currentMode);
       refreshIntelligence();
     } catch (e) {
       toast(e.message, true);
     }
   },
   onMessage(event) {
-    if (event.type === "status") showStatus(event.status);
-    else if (event.type === "config") showConfig(event.config);
-    else if (event.type === "log") appendLog(event);
+    if (event.type === "status") {
+      showStatus(event.status);
+      if (event.status === "running" || event.status === "paused") refreshMode();
+    } else if (event.type === "config") {
+      showConfig(event.config);
+    } else if (event.type === "log") {
+      appendLog(event);
+    }
   },
   onClose() { showStatus("offline"); },
 });

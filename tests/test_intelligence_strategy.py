@@ -580,3 +580,24 @@ def test_scenario_from_dict_keeps_unknown_card_for_simulator_report() -> None:
     assert any(
         "cannot spawn" in reason for reason in result.incomplete_reasons
     )
+
+
+def test_chosen_score_reports_macro_plan_score() -> None:
+    from types import SimpleNamespace
+
+    from clashroyale_noob_bot.intelligence.strategy import DecisionRecord
+
+    record = DecisionRecord(
+        chosen=SimpleNamespace(score=-5.0),  # type: ignore[arg-type]
+        no_op=SimpleNamespace(),  # type: ignore[arg-type]
+        candidates=(),
+        horizon=6.0,
+        dt=0.1,
+        elixir=10,
+        weights={},
+        assumptions=(),
+        limitations=(),
+        explanation=(),
+        chosen_macro_plan=SimpleNamespace(score=42.5),  # type: ignore[arg-type]
+    )
+    assert record.chosen_score == pytest.approx(42.5)

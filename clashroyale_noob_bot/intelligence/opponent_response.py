@@ -18,6 +18,9 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 from clashroyale_noob_bot.intelligence import mechanics
 from clashroyale_noob_bot.intelligence.arena import (
     ENEMY_HALF_BOTTOM,
@@ -106,6 +109,79 @@ class OpponentResponseSettings:
             raise ValueError(
                 "opponent_response.reaction_delay must be non-negative"
             )
+        for name in (
+            "ally_tower_damage_weight",
+            "our_unit_damage_weight",
+            "our_units_killed_weight",
+        ):
+            value = getattr(self, name)
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(
+                    f"opponent_response.{name} must be finite and non-negative"
+                )
+
+    @classmethod
+    def from_dict(
+        cls, values: Mapping[str, object]
+    ) -> OpponentResponseSettings:
+        def number(name: str, default: float) -> float:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(
+                    f"Opponent response setting {name} must be a number"
+                )
+            return float(raw)
+
+        def count(name: str, default: int) -> int:
+            raw = values.get(name, default)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise ValueError(
+                    f"Opponent response setting {name} must be a number"
+                )
+            if int(raw) != raw:
+                raise ValueError(
+                    f"Opponent response setting {name} must be an integer"
+                )
+            return int(raw)
+
+        def flag(name: str, default: bool) -> bool:
+            raw = values.get(name, default)
+            if not isinstance(raw, bool):
+                raise ValueError(
+                    f"Opponent response setting {name} must be true or false"
+                )
+            return raw
+
+        return cls(
+            enabled=flag("enabled", True),
+            horizon=number("horizon", 20.0),
+            max_responses=count("max_responses", 6),
+            max_placements_per_card=count("max_placements_per_card", 4),
+            elixir_buffer=number("elixir_buffer", 1.0),
+            min_confidence=number("min_confidence", 0.25),
+            consider_spells=flag("consider_spells", True),
+            consider_buildings=flag("consider_buildings", True),
+            reaction_delay=number("reaction_delay", DEFAULT_REACTION_DELAY),
+            ally_tower_damage_weight=number("ally_tower_damage_weight", 1.0),
+            our_unit_damage_weight=number("our_unit_damage_weight", 0.1),
+            our_units_killed_weight=number("our_units_killed_weight", 0.5),
+        )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "horizon": self.horizon,
+            "max_responses": self.max_responses,
+            "max_placements_per_card": self.max_placements_per_card,
+            "elixir_buffer": self.elixir_buffer,
+            "min_confidence": self.min_confidence,
+            "consider_spells": self.consider_spells,
+            "consider_buildings": self.consider_buildings,
+            "reaction_delay": self.reaction_delay,
+            "ally_tower_damage_weight": self.ally_tower_damage_weight,
+            "our_unit_damage_weight": self.our_unit_damage_weight,
+            "our_units_killed_weight": self.our_units_killed_weight,
+        }
 
 
 @dataclass(frozen=True)

@@ -37,6 +37,11 @@ from clashroyale_noob_bot.intelligence.catalog import (
     default_catalog,
 )
 from clashroyale_noob_bot.intelligence.economy import ElixirModel, OpponentRead
+from clashroyale_noob_bot.intelligence.opponent_response import (
+    OpponentResponseSettings,
+    OurPlay,
+    predict_opponent_responses,
+)
 from clashroyale_noob_bot.intelligence.simulator import (
     Scenario,
     Side,
@@ -663,6 +668,21 @@ class ElixirSettings:
         }
 
 
+def _live_response_settings() -> OpponentResponseSettings:
+    """Bounded defaults used inside live scoring.
+
+    The standalone predictor defaults cover a thorough offline report (20 s
+    horizon, four placements per card). Live scoring runs once per decision
+    frame, so the live default is narrower: one placement per known card,
+    three responses and an 8 s horizon.
+    """
+    return OpponentResponseSettings(
+        horizon=8.0,
+        max_responses=3,
+        max_placements_per_card=1,
+    )
+
+
 @dataclass(frozen=True)
 class StrategySettings:
     own_level: int = 11
@@ -680,6 +700,16 @@ class StrategySettings:
     macro: MacroSettings = field(default_factory=MacroSettings)
     defense: DefenseSettings = field(default_factory=DefenseSettings)
     opponent: OpponentSettings = field(default_factory=OpponentSettings)
+    opponent_response: OpponentResponseSettings = field(
+        default_factory=_live_response_settings
+    )
+    # Fraction of the worst predicted opponent reply's threat subtracted
+    # from a candidate's calculated score (0..1). Bounded worst case, not a
+    # prediction of what the opponent will actually do.
+    response_risk_weight: float = 0.25
+    # How many top raw-scoring candidates are priced against responses per
+    # decision frame. Bounds latency; 0 disables live pricing.
+    response_max_candidates: int = 2
     endgame: EndGameSettings = field(default_factory=EndGameSettings)
     elixir: ElixirSettings = field(default_factory=ElixirSettings)
 
@@ -708,6 +738,16 @@ class StrategySettings:
         ):
             raise ValueError(
                 "Strategy settings tactical and planning must be true or false"
+            )
+        if not math.isfinite(self.response_risk_weight) or not (
+            0.0 <= self.response_risk_weight <= 1.0
+        ):
+            raise ValueError(
+                "Strategy setting response_risk_weight must be between 0 and 1"
+            )
+        if self.response_max_candidates < 0:
+            raise ValueError(
+                "Strategy setting response_max_candidates must be >= 0"
             )
 
     @classmethod
@@ -754,6 +794,34 @@ class StrategySettings:
         raw_elixir = values.get("elixir", {})
         if not isinstance(raw_elixir, Mapping):
             raise ValueError("Strategy setting elixir must be a mapping")
+        raw_response = values.get("opponent_response")
+        if raw_response is None:
+            response_settings = _live_response_settings()
+        elif isinstance(raw_response, Mapping):
+            merged = _live_response_settings().to_dict()
+            merged.update(raw_response)
+            response_settings = OpponentResponseSettings.from_dict(merged)
+        else:
+            raise ValueError(
+                "Strategy setting opponent_response must be a mapping"
+            )
+        response_risk_weight = _number(values, "response_risk_weight", 0.25)
+        if not (0.0 <= response_risk_weight <= 1.0):
+            raise ValueError(
+                "Strategy setting response_risk_weight must be between 0 and 1"
+            )
+        response_max_candidates = int(
+            _number(
+                values,
+                "response_max_candidates",
+                2,
+                integer=True,
+            )
+        )
+        if response_max_candidates < 0:
+            raise ValueError(
+                "Strategy setting response_max_candidates must be >= 0"
+            )
         tactical_raw = values.get("tactical", True)
         planning_raw = values.get("planning", True)
         if not isinstance(tactical_raw, bool) or not isinstance(
@@ -789,6 +857,9 @@ class StrategySettings:
             macro=MacroSettings.from_dict(raw_macro),
             defense=DefenseSettings.from_dict(raw_defense),
             opponent=OpponentSettings.from_dict(raw_opponent),
+            opponent_response=response_settings,
+            response_risk_weight=response_risk_weight,
+            response_max_candidates=response_max_candidates,
             endgame=EndGameSettings.from_dict(raw_endgame),
             elixir=ElixirSettings.from_dict(raw_elixir),
         )
@@ -810,6 +881,9 @@ class StrategySettings:
             "macro": self.macro.to_dict(),
             "defense": self.defense.to_dict(),
             "opponent": self.opponent.to_dict(),
+            "opponent_response": self.opponent_response.to_dict(),
+            "response_risk_weight": self.response_risk_weight,
+            "response_max_candidates": self.response_max_candidates,
             "endgame": self.endgame.to_dict(),
             "elixir": self.elixir.to_dict(),
         }
@@ -1061,6 +1135,7 @@ class DecisionRecord:
     endgame: dict[str, object] = field(default_factory=dict)
     sacrifice: dict[str, object] = field(default_factory=dict)
     elixir_record: dict[str, object] = field(default_factory=dict)
+    opponent_responses: dict[str, object] = field(default_factory=dict)
 
     @property
     def chosen_card(self) -> str | None:
@@ -1068,6 +1143,12 @@ class DecisionRecord:
 
     @property
     def chosen_score(self) -> float:
+        # The chosen play can be the first step of a two-card plan or macro
+        # plan. Its own single-card score may be negative even when the
+        # plan's score is positive, so report the score that actually drove
+        # the choice.
+        if self.chosen_macro_plan is not None:
+            return self.chosen_macro_plan.score
         if self.chosen_plan is not None:
             return self.chosen_plan.score
         return 0.0 if self.chosen is None else self.chosen.score
@@ -1112,6 +1193,7 @@ class DecisionRecord:
             "endgame": self.endgame,
             "sacrifice": self.sacrifice,
             "elixir_record": self.elixir_record,
+            "opponent_responses": self.opponent_responses,
             "no_op": self.no_op.to_dict(),
             "candidates": [item.to_dict() for item in self.candidates],
             "horizon": self.horizon,
@@ -3674,6 +3756,136 @@ class StrategyEngine:
                 item.hand_index if item.hand_index is not None else -1,
             ),
         )
+        # Bounded opponent-response pricing: for the top raw-scoring
+        # single-card candidates, predict the worst reply the opponent could
+        # afford from their believed deck/elixir and subtract a weighted
+        # fraction of its threat from the candidate's score. Only the top few
+        # candidates are priced to bound decision latency, and only when the
+        # opponent belief can bound a reply and defense is not already taking
+        # priority.
+        response_summary: dict[str, object] = {}
+        if (
+            not defense_fires
+            and settings.opponent_response.enabled
+            and settings.response_risk_weight > 0
+            and settings.response_max_candidates > 0
+            and opponent_read is not None
+            and opponent_read.elapsed is not None
+            and opponent_read.elixir_high is not None
+            and opponent_read.confidence + 1e-9
+            >= settings.opponent_response.min_confidence
+            and evaluated
+        ):
+            raw_order = sorted(
+                range(len(evaluated)),
+                key=lambda index: (
+                    -evaluated[index].record.score,
+                    evaluated[index].record.label,
+                    evaluated[index].record.hand_index
+                    if evaluated[index].record.hand_index is not None
+                    else -1,
+                ),
+            )
+            adjusted_evaluated = list(evaluated)
+            for index in raw_order[: settings.response_max_candidates]:
+                item = evaluated[index]
+                if item.record.score <= 0.0:
+                    continue
+                our_play = OurPlay(
+                    card=item.card,
+                    info=item.info,
+                    point=item.placement.point,
+                    cost=item.cost,
+                    unit_key=item.info.primary_unit,
+                    is_spell=item.info.spell is not None,
+                )
+                prediction = predict_opponent_responses(
+                    state=state,
+                    assessment=assessment,
+                    our_play=our_play,
+                    catalog=catalog,
+                    settings=settings.opponent_response,
+                    economy=economy,
+                )
+                for reason in prediction.assumptions:
+                    if reason not in assumptions:
+                        assumptions.append(reason)
+                for reason in prediction.limitations:
+                    if reason not in limitations_list:
+                        limitations_list.append(reason)
+                best_reply = prediction.best_response
+                if best_reply is None or best_reply.threat_score <= 0.0:
+                    continue
+                penalty = (
+                    settings.response_risk_weight
+                    * best_reply.threat_score
+                    * max(0.0, min(1.0, best_reply.confidence))
+                )
+                if penalty <= 0.0:
+                    continue
+                risk_terms = dict(item.record.terms)
+                risk_terms["opponent_response_risk"] = -penalty
+                new_score = item.record.score - penalty
+                reply_placement = best_reply.placement
+                reply_text = (
+                    f"{best_reply.card_key} at "
+                    f"({reply_placement.tile_x}, {reply_placement.tile_y})"
+                    if reply_placement is not None
+                    else best_reply.card_key
+                )
+                response_explanation = (
+                    f"Opponent response risk: worst predicted reply "
+                    f"{reply_text} after {best_reply.delay:.1f}s has threat "
+                    f"{best_reply.threat_score:.2f} at confidence "
+                    f"{best_reply.confidence:.2f}; weighted at "
+                    f"{settings.response_risk_weight:g} subtracts "
+                    f"{penalty:.2f} from the raw score "
+                    f"{item.record.score:+.2f} -> {new_score:+.2f}."
+                )
+                updated_record = replace(
+                    item.record,
+                    terms=risk_terms,
+                    score=new_score,
+                    explanation=(
+                        *item.record.explanation,
+                        response_explanation,
+                    ),
+                )
+                adjusted_evaluated[index] = _EvaluatedCandidate(
+                    record=updated_record,
+                    card=item.card,
+                    info=item.info,
+                    placement=item.placement,
+                    cost=item.cost,
+                )
+                response_summary[item.record.label] = {
+                    "raw_score": round(item.record.score, 4),
+                    "adjusted_score": round(new_score, 4),
+                    "risk_penalty": round(penalty, 4),
+                    "best_response": best_reply.to_dict(),
+                    "evaluated_count": prediction.evaluated_count,
+                    "responses_considered": len(prediction.responses),
+                }
+            evaluated = adjusted_evaluated
+            ranked = sorted(
+                (item.record for item in evaluated),
+                key=lambda item: (
+                    -item.score,
+                    item.label,
+                    item.hand_index if item.hand_index is not None else -1,
+                ),
+            )
+            if response_summary:
+                response_summary["risk_weight"] = settings.response_risk_weight
+                response_summary["max_candidates_priced"] = (
+                    settings.response_max_candidates
+                )
+                response_summary["note"] = (
+                    "Opponent-response pricing applies to the top "
+                    "single-card candidates only; two-card and macro plans "
+                    "reuse the adjusted first-card records without being "
+                    "re-priced as sequences."
+                )
         # Elixir conservation: only play an offensive card when its score
         # clears the threshold. When elixir is low, the threshold is raised
         # so the bot holds elixir for higher-value cards. Defense is never
@@ -3893,6 +4105,26 @@ class StrategyEngine:
                 f"Elixir: {state.elixir}; play threshold {base_threshold:g}"
                 f"{conserve_text}."
             )
+        if response_summary:
+            priced_parts = [
+                (
+                    f"{label}: worst reply "
+                    f"{data['best_response']['card_key']} threat "
+                    f"{float(data['best_response']['threat_score']):.1f} at "
+                    f"confidence "
+                    f"{float(data['best_response']['confidence']):.2f}, "
+                    f"risk -{float(data['risk_penalty']):.2f}"
+                )
+                for label, data in response_summary.items()
+                if isinstance(data, dict)
+                and isinstance(data.get("best_response"), dict)
+            ]
+            if priced_parts:
+                explanation.append(
+                    "Opponent-response check (bounded worst case): "
+                    + "; ".join(priced_parts)
+                    + "."
+                )
         if chosen_plan is not None:
             assert chosen is not None
             explanation.append(
@@ -4048,6 +4280,7 @@ class StrategyEngine:
             endgame=endgame_record,
             sacrifice=sacrifice_record,
             elixir_record=elixir_record,
+            opponent_responses=response_summary,
         )
 
 
