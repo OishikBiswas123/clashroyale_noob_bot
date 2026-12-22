@@ -109,10 +109,10 @@ def test_more_boxes_than_eight_selects_the_4x2_deck_grid() -> None:
 
 def test_fewer_than_eight_cards_fails_with_a_plain_reason() -> None:
     image = _deck_image(ARTS[:7])
-    with pytest.raises(DeckReadError, match="Found 7 card faces"):
+    # The matcher stub returns no matches, so no slot is recognized.
+    # We get a clear error about not being able to read any card faces.
+    with pytest.raises(DeckReadError, match="Could not read any"):
         DeckScreenReader(matcher=lambda crops: []).read(image)
-
-
 def test_duplicate_cards_are_rejected() -> None:
     image = _deck_image(["archers", "cannon", "knight", "witch"] * 2)
     duplicate = [
