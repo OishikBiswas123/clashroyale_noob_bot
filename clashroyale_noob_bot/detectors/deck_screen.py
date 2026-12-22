@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
+from loguru import logger
 
 from clashroyale_noob_bot.detectors.card_detector import match_card_crops
 from clashroyale_noob_bot.game import game_data
@@ -97,34 +98,95 @@ def _validate_names(names: Sequence[str]) -> list[Card]:
     return cards
 
 
+# ---- Relaxed thresholds for deck-screen cards -------------------------------
+# Deck screen cards differ from battle hand cards: they are often larger,
+# squarer (level banners / evo frames change the contour), and they frequently
+# touch each other in a horizontal strip.  These ranges are wide enough to
+# catch real deck-screen card faces while still rejecting obvious junk.
+_MIN_CARD_WIDTH_FRAC = 0.06   # card must be at least  6% of screen width
+_MAX_CARD_WIDTH_FRAC = 0.50   # card must be at most  50% of screen width
+_MIN_CARD_HEIGHT_FRAC = 0.07  # card must be at least  7% of screen height
+_MAX_CARD_HEIGHT_FRAC = 0.40  # card must be at most  40% of screen height
+_MIN_CARD_ASPECT = 0.55       # squarer than battle-hand cards (0.803)
+_MAX_CARD_ASPECT = 1.25       # wider than battle-hand cards (evo frames)
+_MIN_CARD_AREA_FRAC = 0.004   # tiny slivers are not cards
+_MAX_CARD_AREA_FRAC = 0.15    # huge blobs are not cards
+
+
 def _box_score(
     contour: np.ndarray, width: int, height: int
 ) -> tuple[tuple[int, int, int, int], float] | None:
     """A contour as a card-face box (left, top, right, bottom), with a score
-    from how well its shape matches a card face on the battle hand (about
-    0.80 wide as tall), or None if it isn't card-shaped."""
+    from how well its shape matches a card face, or None if it isn't
+    card-shaped.  Thresholds are relaxed to cover both battle hand cards and
+    deck-screen cards (which are often larger, squarer, or touching)."""
     x, y, w, h = cv2.boundingRect(contour)
-    if w < width * 0.10 or w > width * 0.30:
+    if w < width * _MIN_CARD_WIDTH_FRAC or w > width * _MAX_CARD_WIDTH_FRAC:
         return None
-    if h < height * 0.09 or h > height * 0.30:
+    if h < height * _MIN_CARD_HEIGHT_FRAC or h > height * _MAX_CARD_HEIGHT_FRAC:
         return None
     aspect = w / h
-    # The battle-hand card face is 61 x 76 px (0.803); allow squarer arts.
-    if not 0.66 <= aspect <= 0.92:
+    if not _MIN_CARD_ASPECT <= aspect <= _MAX_CARD_ASPECT:
         return None
     area_ratio = (w * h) / float(width * height)
-    if not 0.008 <= area_ratio <= 0.06:
+    if not _MIN_CARD_AREA_FRAC <= area_ratio <= _MAX_CARD_AREA_FRAC:
         return None
-    # Penalise deviation from the typical card-face aspect ratio.
+    # Penalise deviation from the typical card-face aspect ratio (0.80).
     score = 1.0 - abs(aspect - 0.80)
     return (x, y, x + w, y + h), score
+
+
+def _split_merged_contour(
+    box: tuple[int, int, int, int], width: int, height: int
+) -> list[tuple[int, int, int, int]]:
+    """Split a wide contour that likely contains multiple touching cards.
+
+    Deck-screen cards often sit in a horizontal strip with no gaps, so
+    OpenCV's ``RETR_EXTERNAL`` merges them into one wide contour.  We detect
+    that case (aspect clearly wider than a single card) and slice it
+    vertically into individual card-width boxes.  Card width is estimated
+    from the contour height (card height is more consistent than width when
+    level banners / evo frames are present).
+    """
+    left, top, right, bottom = box
+    box_w = right - left
+    box_h = bottom - top
+
+    # A single card has aspect ~0.80 (w/h).  If this contour is much wider
+    # than tall, it is probably several cards side by side.
+    est_card_w = max(1, int(box_h * 0.80))
+    n_cards = max(1, round(box_w / est_card_w))
+    if n_cards <= 1:
+        return [box]
+
+    # Clamp: never split into more cards than could fit in the screen width.
+    n_cards = min(n_cards, int(width / est_card_w) or 1)
+    if n_cards <= 1:
+        return [box]
+
+    slice_w = box_w // n_cards
+    boxes: list[tuple[int, int, int, int]] = []
+    for i in range(n_cards):
+        s_left = left + i * slice_w
+        s_right = left + (i + 1) * slice_w if i < n_cards - 1 else right
+        boxes.append((s_left, top, s_right, bottom))
+    logger.debug(
+        "Split merged contour {box} into {n} slices", box=box, n=n_cards
+    )
+    return boxes
 
 
 def find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     """The card faces visible on the screen, ordered top-to-bottom then
     left-to-right. Cards are found as bright, rectangular, card-shaped
     regions with strong edges, which is how Clash Royale draws them on the
-    deck and collection screens."""
+    deck and collection screens.
+
+    Deck-screen cards often touch each other in a horizontal strip, so a
+    single OpenCV contour may cover several cards side by side.  Such merged
+    contours are split vertically into individual card-width boxes before
+    deduplication.
+    """
     height, width = image.shape[:2]
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     gray = cv2.GaussianBlur(gray, (3, 3), 0)
@@ -134,11 +196,36 @@ def find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     contours, _ = cv2.findContours(
         closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
+    logger.debug(
+        "Deck screen: {n} raw contours found", n=len(contours)
+    )
+
     candidates: list[tuple[tuple[int, int, int, int], float]] = []
+    rejected: dict[str, int] = {}
     for contour in contours:
         found = _box_score(contour, width, height)
-        if found is not None:
-            candidates.append(found)
+        if found is None:
+            x, y, w, h = cv2.boundingRect(contour)
+            reason = _rejection_reason(x, y, w, h, width, height)
+            rejected[reason] = rejected.get(reason, 0) + 1
+            continue
+        box, score = found
+        # Split merged contours (several touching cards as one blob).
+        candidates.extend(
+            (slice_box, score)
+            for slice_box in _split_merged_contour(box, width, height)
+        )
+
+    if rejected:
+        logger.debug(
+            "Deck screen: contours rejected — {reasons}",
+            reasons=", ".join(f"{k}={v}" for k, v in sorted(rejected.items())),
+        )
+    logger.debug(
+        "Deck screen: {n} candidate card boxes after splitting",
+        n=len(candidates),
+    )
+
     # A card's frame can be detected twice (inner art and outer frame):
     # keep the biggest box of any overlapping pair.
     candidates.sort(
@@ -162,7 +249,32 @@ def find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
             kept.append((box, score))
     boxes = [box for box, _ in kept]
     boxes.sort(key=lambda box: (box[1], box[0]))
+    logger.debug(
+        "Deck screen: {n} card boxes after dedup", n=len(boxes)
+    )
     return boxes
+
+
+def _rejection_reason(
+    x: int, y: int, w: int, h: int, width: int, height: int
+) -> str:
+    """Human-readable reason why a contour was rejected as a card face."""
+    checks: list[str] = []
+    if w < width * _MIN_CARD_WIDTH_FRAC:
+        checks.append("too_narrow")
+    if w > width * _MAX_CARD_WIDTH_FRAC:
+        checks.append("too_wide")
+    if h < height * _MIN_CARD_HEIGHT_FRAC:
+        checks.append("too_short")
+    if h > height * _MAX_CARD_HEIGHT_FRAC:
+        checks.append("too_tall")
+    aspect = w / h if h else 0.0
+    if not _MIN_CARD_ASPECT <= aspect <= _MAX_CARD_ASPECT:
+        checks.append(f"bad_aspect({aspect:.2f})")
+    area_ratio = (w * h) / float(width * height)
+    if not _MIN_CARD_AREA_FRAC <= area_ratio <= _MAX_CARD_AREA_FRAC:
+        checks.append(f"bad_area({area_ratio:.3f})")
+    return ",".join(checks) if checks else "other"
 
 
 def _select_deck_boxes(
@@ -250,6 +362,9 @@ class DeckScreenReader:
             vlm_error = ""
 
         boxes = find_card_boxes(image)
+        logger.debug(
+            "Deck screen: {n} card boxes detected on screenshot", n=len(boxes)
+        )
         if len(boxes) < DECK_SIZE:
             raise DeckReadError(
                 f"Found {len(boxes)} card faces on the screen, need "

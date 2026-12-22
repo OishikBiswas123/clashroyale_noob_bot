@@ -193,23 +193,55 @@ the critical path.
 
 **One minor note:** `vision/client.py` `health()` calls `self.scene_reader(b"")` as a real probe when mode != off and configured — this may hit the NVIDIA content-screening 503 (known limitation, cached 60s, never raises, falls back gracefully). This is intentional and documented.
 
-### Exact Next Step
+### Exact Next Step (Updated Plan: Phase 4 — Perception Intelligence)
 
-The next model should **implement Phase 4: Teach Mode recorder**, starting here:
+Based on the friend's review, **Phase 4 is now Perception Intelligence (fix the eyes before teaching the brain)**, not Teach Mode recorder. Teach Mode moves to Phase 5.
 
-**File:** `clashroyale_noob_bot/bot/bot.py` — the `on_teach_frame` hook already exists at line 205 and is already invoked at lines 639–644 (`_handle_game_step` calls `self.on_teach_frame(state)` and returns, so teach mode never taps). What's missing is the recorder implementation and its wiring.
+**Immediate first action (before any code):**
 
-**Precise first action:** Create `clashroyale_noob_bot/teach/recorder.py` (or `intelligence/teach_recorder.py`) with:
-- A `TeachRecorder` class tied to `bot.on_teach_frame(state)`.
-- Action inference: hand card leaves hand + elixir drops → card played; new unit/spell event + tile/time → placement; spell cast → tile/time.
-- Dataset writes under `debug/teach/<timestamp>/` (frames + inferred actions + state snapshot).
-- Replay/compare + calibration profile helpers.
+Test current bot in **Observe Mode** on a real match — check 5 things:
+1. Card recognition — all 4 hand cards correct every frame?
+2. Unit recognition — every troop on both sides detected?
+3. Position tracking — positions follow actual movement?
+4. Elixir tracking — consistent with spending + regeneration?
+5. Tower health — changes correctly after attacks?
 
-Then wire:
-- `BotController` — store/set the recorder on the bot, expose via `intelligence_snapshot()` or a new endpoint.
-- API — `POST /teach` already exists (mode switch); consider a `GET /teach/status` or recorder snapshot.
-- Dashboard — add a Teach indicator/recording status (the `#mode-pill` already shows "Teach"; add recording on/off).
-- Tests under `tests/test_teach_recorder.py`.
+**Don't judge by wins. Judge by eyes only.**
+
+---
+
+**Phase 4: Perception Intelligence (6 Modules)**
+
+| Module | Goal |
+|--------|------|
+| **1. Observation Validation** | Test cards, elixir, units, towers, timer, spells against manually verified recordings |
+| **2. Continuous Tracking** | Track each troop's identity, position, movement, health, disappearance across frames |
+| **3. Knowledge & Confidence** | Separate observed vs. estimated vs. predicted; never pretend a guess is a fact |
+| **4. Game Mechanics Verification** | Validate spell effects, movement, attack timing, range, abilities against real gameplay |
+| **5. Live Understanding Dashboard** | Show what bot sees, believes, can't determine, and confidence levels |
+| **6. Replay Accuracy Testing** | Frame-by-frame replay vs. manually labeled ground truth |
+
+**Module 1 deliverables (start here):**
+- Test scripts to measure card/unit/elixir/tower/timer accuracy against labeled frames
+- Dashboard panel showing per-detector accuracy metrics
+- Automated comparison tool: bot output vs. human-labeled ground truth
+
+**Then wire:**
+- API endpoints for validation results
+- Dashboard "Perception" tab showing confidence per field
+- Config to enable/disable validation mode
+
+---
+
+**Future Phase 5: Three-System Learning Architecture (After Perception Is Solid)**
+
+| System | Role |
+|--------|------|
+| **1. Human Demonstration Recorder** | Records your plays (state, card, tile, time, context) — no judgment |
+| **2. Decision Evaluation & Replay** | Replays your moves in simulator, compares vs. bot alternatives, keeps only good ones |
+| **3. Strategy Improvement** | Uses verified examples to adjust weights, learn patterns, improve macro planning |
+
+---
 
 **Do not** rebuild Phases 1–3 (all verified, 833 tests passing). Do not add `vision` to `config.Config` sections (test-enforced exact set `{bot,adb,visuals,ingame,intelligence}`). Keep VLM off the critical path; teach mode must never tap.
 
