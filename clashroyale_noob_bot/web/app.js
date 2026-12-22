@@ -14,6 +14,7 @@ const MODE_TEXT = {
 
 let status = "offline";
 let mode = "observe";
+let vlmHealth = null;
 let config = null;
 let latestState = null;
 let latestEconomy = null;
@@ -149,6 +150,35 @@ function updateModeButtons() {
     button.setAttribute("aria-pressed", String(mode === name));
   }
   $("deck-copy").disabled = !active || $("deck-copy").dataset.busy === "1";
+}
+
+function showVlmHealth(health) {
+  vlmHealth = health;
+  const pill = $("vlm-pill");
+  const text = $("vlm-text");
+  if (!health) {
+    pill.hidden = true;
+    return;
+  }
+  pill.hidden = false;
+  const configured = Boolean(health.configured);
+  const healthy = Boolean(health.healthy);
+  pill.dataset.configured = configured ? "true" : "false";
+  pill.dataset.healthy = healthy ? "true" : "false";
+  let label;
+  if (health.mode === "off") label = "Vision: off";
+  else if (!configured) label = "Vision: no API key";
+  else if (healthy) label = `Vision: ${pretty(health.model)}`;
+  else label = `Vision: unreachable (${(health.last_error || "unknown").slice(0, 40)})`;
+  text.textContent = label;
+}
+
+async function refreshVlmHealth() {
+  try {
+    showVlmHealth(await api("GET", "/vision/health"));
+  } catch {
+    // Transient; the next poll retries.
+  }
 }
 
 async function refreshMode() {
@@ -949,6 +979,9 @@ setInterval(() => {
 setInterval(() => {
   if (isActive()) refreshEconomy();
 }, 1000);
+setInterval(() => {
+  refreshVlmHealth();
+}, 30000);
 
 // ---- Events: status, config and logs --------------------------------------
 
@@ -961,6 +994,7 @@ stream("/events", {
       ]);
       showConfig(cfg);
       showMode(currentMode);
+      await refreshVlmHealth();
       refreshIntelligence();
     } catch (e) {
       toast(e.message, true);

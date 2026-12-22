@@ -72,6 +72,11 @@ header .spacer { flex: 1; }
 #mode-pill[data-mode="battle"] .mode-dot { background: var(--ok); }
 #mode-pill[data-mode="teach"] .mode-dot { background: var(--elixir); }
 #mode-pill[data-mode="observe"] .mode-dot { background: var(--accent); }
+.vlm-pill { cursor: default; }
+.vlm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+#vlm-pill[data-healthy="true"] .vlm-dot { background: var(--ok); }
+#vlm-pill[data-healthy="false"] .vlm-dot { background: var(--bad); }
+#vlm-pill[data-configured="false"] .vlm-dot { background: var(--muted); }
 
 .btn {
   border: 1px solid var(--border); background: var(--panel);

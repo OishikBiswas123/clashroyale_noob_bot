@@ -157,17 +157,39 @@ class BotController:
     def copy_deck(self) -> dict[str, object]:
         """Read the user's eight deck cards from a fresh device screenshot
         and save them into bot.deck. Raises PlayRejected if the bot isn't
-        running; DeckReadError if the screen can't be read as a deck."""
+        running; DeckReadError if the screen can't be read as a deck.
+
+        The slow vision model (``vision`` package) is tried first when it's
+        configured and not off; local CV always falls back, so Copy Deck
+        works without the vision model.
+        """
+        import cv2
+
         from clashroyale_noob_bot.detectors.deck_screen import (
             DeckReadError,
             DeckScreenReader,
         )
+        from clashroyale_noob_bot.vision.client import VlmClient
 
         bot = self._running_bot()
         screenshot = bot.emulator.take_screenshot()
         if screenshot is None:
             raise DeckReadError("No screenshot from the device.")
-        result = DeckScreenReader().read(screenshot)
+        vlm = VlmClient()
+        reader: DeckScreenReader
+        if vlm.available():
+            reader = DeckScreenReader(
+                vlm=lambda image: vlm.scene_reader(
+                    cv2.imencode(
+                        ".jpg",
+                        cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
+                        [cv2.IMWRITE_JPEG_QUALITY, 90],
+                    )[1].tobytes()
+                )
+            )
+        else:
+            reader = DeckScreenReader()
+        result = reader.read(screenshot)
         deck = [card.name for card in result.cards]
         self.update_config({"bot": {"deck": deck}})
         return {

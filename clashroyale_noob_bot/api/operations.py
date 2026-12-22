@@ -581,4 +581,19 @@ def operations(
                 404: {"description": "No frame yet."},
             },
         ),
+        Operation(
+            vision_health,
+            "GET",
+            "/vision/health",
+            read_only=True,
+        ),
     ]
+
+
+def vision_health() -> dict[str, object]:
+    """The slow vision model's status: mode, model, whether it's configured,
+    whether the last probe was healthy, and a masked key hint. The API key
+    itself is never returned."""
+    from clashroyale_noob_bot.vision.client import VlmClient
+
+    return VlmClient().health()
