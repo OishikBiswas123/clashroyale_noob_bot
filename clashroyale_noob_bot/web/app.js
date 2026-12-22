@@ -294,20 +294,60 @@ $("save").onclick = async () => {
 
 // ---- Decks ---------------------------------------------------------------
 
-function renderDeckSlots(container, cards, tag = "div") {
+function renderDeckSlots(container, cards, tag = "div", editable = false) {
   const known = Array.isArray(cards) ? cards : [];
   const nodes = [];
   for (let i = 0; i < DECK_SIZE; i++) {
     const name = known[i];
-    const slot = el(tag, name ? "deck-slot filled" : "deck-slot unknown", name ? pretty(name) : "?");
-    slot.title = name ? pretty(name) : "Not confirmed yet";
-    nodes.push(slot);
+    const filled = Boolean(name);
+    const cls = "deck-slot " + (filled ? "filled" : "unknown");
+    if (editable) {
+      const input = el("input");
+      input.type = "text";
+      input.value = name ? pretty(name) : "";
+      input.placeholder = filled ? "" : "card name";
+      input.title = filled ? pretty(name) : "Enter a card name";
+      input.dataset.slot = i;
+      input.className = "deck-slot-input";
+      input.spellcheck = false;
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") input.blur();
+      });
+      input.addEventListener("blur", () => { void saveDeckSlot(i, input.value); });
+      nodes.push(input);
+    } else {
+      const slot = el(tag, cls, name ? pretty(name) : "?");
+      slot.title = name ? pretty(name) : "Not confirmed yet";
+      nodes.push(slot);
+    }
   }
   container.replaceChildren(...nodes);
 }
 
+async function saveDeckSlot(slot, value) {
+  const note = $("deck-edit-note");
+  const trimmed = value.trim();
+  try {
+    // Read current deck, replace one slot, send the whole deck back.
+    const current = await api("GET", "/config");
+    const deck = Array.isArray(current.bot?.deck) ? [...current.bot.deck] : [];
+    deck[slot] = trimmed ? trimmed.toLowerCase().replace(/[^a-z0-9]/g, "_") : "";
+    await api("PATCH", "/config", { bot: { deck } });
+    note.classList.remove("error");
+    note.textContent = `Slot ${slot + 1} updated.`;
+    setTimeout(() => { note.textContent = ""; }, 2000);
+    // Refresh to show validated value.
+    showConfig(await api("GET", "/config"));
+  } catch (e) {
+    note.classList.add("error");
+    note.textContent = e.message;
+    // Re-render to revert the input.
+    showConfig(await api("GET", "/config"));
+  }
+}
+
 function renderMyDeck(deck) {
-  renderDeckSlots($("deck"), deck);
+  renderDeckSlots($("deck"), deck, "div", true);
   const known = Array.isArray(deck) ? deck.filter(Boolean) : [];
   $("my-deck-count").textContent = `${known.length} of ${DECK_SIZE}`;
 }
@@ -334,7 +374,9 @@ async function copyDeck() {
     showConfig(await api("GET", "/config"));
     const confidence = typeof result.confidence === "number"
       ? ` (${Math.round(result.confidence * 100)}% confidence, ${result.source})` : "";
-    note.textContent = `${result.note || "Deck copied."}${confidence}`;
+    const recognized = typeof result.recognized === "number"
+      ? ` ${result.recognized}/${result.total || DECK_SIZE} recognized` : "";
+    note.textContent = `${result.note || "Deck copied."}${recognized}${confidence}`;
     toast("Deck copied into the bot");
   } catch (e) {
     note.textContent = e.message;

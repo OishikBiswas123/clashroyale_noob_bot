@@ -125,18 +125,32 @@ def test_duplicate_cards_are_rejected() -> None:
         Cards.KNIGHT,
         Cards.WITCH,
     ]
-    with pytest.raises(DeckReadError, match="same card more than once"):
-        DeckScreenReader(
-            matcher=lambda crops: [(card, 0.9, 0.1) for card in duplicate]
-        ).read(image)
+    result = DeckScreenReader(
+        matcher=lambda crops: [(card, 0.9, 0.1) for card in duplicate]
+    ).read(image)
+    # Duplicates are resolved: keep the higher-confidence one, mark the other
+    # as unrecognized. 4 of 8 are recognized.
+    assert result.recognized == (0, 1, 2, 3)
+    assert result.cards[0] == Cards.ARCHERS
+    assert result.cards[1] == Cards.CANNON
+    assert result.cards[2] == Cards.KNIGHT
+    assert result.cards[3] == Cards.WITCH
+    assert result.cards[4] is None
+    assert result.cards[5] is None
+    assert result.cards[6] is None
+    assert result.cards[7] is None
+    assert "4 of 8" in result.note
 
 
 def test_a_weak_match_is_rejected() -> None:
     image = _deck_image(ARTS)
     results = [(card, 0.9, 0.1) for card in EIGHT]
     results[3] = (Cards.KNIGHT, 0.2, 0.01)
-    with pytest.raises(DeckReadError, match="Could not read 1"):
-        DeckScreenReader(matcher=lambda crops: results).read(image)
+    result = DeckScreenReader(matcher=lambda crops: results).read(image)
+    # Weak match is marked unrecognized, the other 7 are kept.
+    assert result.recognized == (0, 1, 2, 4, 5, 6, 7)
+    assert result.cards[3] is None
+    assert "7 of 8" in result.note
 
 
 def test_vlm_path_is_used_when_it_returns_a_valid_deck() -> None:
@@ -180,7 +194,10 @@ def test_vlm_only_and_bad_screen_fails_clearly() -> None:
 
 def test_real_arts_match_their_cards_in_a_deck_grid() -> None:
     # Real embedder against the shipped real art: 7 distinct cards + one
-    # duplicate art (which the reader must reject as not a real deck).
+    # duplicate art.  Duplicate is resolved: one kept, the other marked
+    # unrecognized.
     image = _deck_image(ARTS)
-    with pytest.raises(DeckReadError, match="same card more than once"):
-        DeckScreenReader().read(image)
+    result = DeckScreenReader().read(image)
+    assert len(result.recognized) == 7
+    assert sum(1 for c in result.cards if c is not None) == 7
+    assert sum(1 for c in result.cards if c is None) == 1

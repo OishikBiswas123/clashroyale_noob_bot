@@ -168,6 +168,19 @@ main {
   font-size: 12px; line-height: 1.2; font-weight: 600;
   overflow-wrap: anywhere;
 }
+.deck-slot-input {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 44px; padding: 4px 5px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+  font-size: 12px; line-height: 1.2; font-weight: 600;
+  overflow-wrap: anywhere;
+  width: 100%; box-sizing: border-box;
+  color: inherit;
+}
+.deck-slot-input:focus {
+  outline: 2px solid var(--accent); outline-offset: -1px;
+  background: var(--panel);
+}
 .deck-slot.filled { border-color: var(--ally); }
 #opp-deck-cards .deck-slot.filled { border-color: var(--enemy); }
 .deck-slot.unknown {

@@ -47,10 +47,16 @@ class DeckReadError(Exception):
 
 @dataclass(frozen=True)
 class DeckReadResult:
-    cards: tuple[Card, ...]
+    # One entry per deck slot (8).  ``None`` means that slot couldn't be
+    # read confidently (weak match, or a duplicate of another slot).  The
+    # caller decides what to do with unrecognized slots.
+    cards: tuple[Card | None, ...]
     source: str
     confidence: float
     note: str
+    # Indices of slots that were recognized, so the caller can merge only
+    # those into the deck and leave the rest untouched.
+    recognized: tuple[int, ...]
 
 
 def _resolve_card(name: str) -> Card | None:
@@ -541,6 +547,7 @@ class DeckScreenReader:
                             f"Read {DECK_SIZE} cards from the deck screen "
                             "with the vision model."
                         ),
+                        recognized=tuple(range(DECK_SIZE)),
                     )
             # Fall through to the local reader, keeping the VLM's reason.
         else:
@@ -567,40 +574,55 @@ class DeckScreenReader:
             ) from error
         if len(matches) != len(chosen):
             raise DeckReadError("Card matcher returned the wrong count.")
-        cards: list[Card] = []
+        cards: list[Card | None] = [None] * DECK_SIZE
         confidence = 1.0
+        recognized: list[int] = []
         weak: list[int] = []
+        # Resolve duplicates: since a Clash Royale deck can't contain the
+        # same card twice, when two slots match the same card keep the
+        # higher-confidence one and mark the other as unrecognized.
+        best_for_card: dict[str, tuple[int, float]] = {}
         for index, (card, similarity, margin) in enumerate(matches):
-            confidence = min(confidence, float(similarity))
-            if (
-                card is None
-                or similarity < self.MIN_SIMILARITY
-                or margin < self.MIN_MARGIN
-            ):
+            if card is None or similarity < self.MIN_SIMILARITY or margin < self.MIN_MARGIN:
                 weak.append(index)
+                continue
+            key = card.name
+            if key in best_for_card:
+                prev_index, prev_sim = best_for_card[key]
+                if similarity > prev_sim:
+                    # Current match is better: replace previous, mark previous as weak.
+                    cards[prev_index] = None
+                    weak.append(prev_index)
+                    best_for_card[key] = (index, similarity)
+                    cards[index] = card
+                    confidence = min(confidence, float(similarity))
+                    recognized.append(index)
+                else:
+                    # Previous match is better: mark current as weak.
+                    weak.append(index)
             else:
-                cards.append(card)
+                best_for_card[key] = (index, similarity)
+                cards[index] = card
+                confidence = min(confidence, float(similarity))
+                recognized.append(index)
         if weak:
-            raise DeckReadError(
-                f"Could not read {len(weak)} of the card faces on screen "
-                "(not a deck screen, or a card is obscured)."
+            note = (
+                f"Read {len(recognized)} of {DECK_SIZE} card faces "
+                f"({len(weak)} unrecognized)."
             )
-        names = [card.name for card in cards]
-        if len(set(names)) != DECK_SIZE:
-            duplicates = sorted(
-                {name for name in names if names.count(name) > 1}
-            )
-            raise DeckReadError(
-                "The screen shows the same card more than once ("
-                + ", ".join(duplicates)
-                + "), so it doesn't look like an 8-card deck."
-            )
-        note = f"Read {DECK_SIZE} cards from the deck screen."
+        else:
+            note = f"Read {DECK_SIZE} cards from the deck screen."
         if self.vlm is not None and vlm_error:
             note += f" (Vision model unavailable: {vlm_error})"
+        if not recognized:
+            raise DeckReadError(
+                "Could not read any of the card faces on screen "
+                "(not a deck screen, or cards are obscured)."
+            )
         return DeckReadResult(
             cards=tuple(cards),
             source="cv",
             confidence=max(0.0, min(1.0, confidence)),
             note=note,
+            recognized=tuple(recognized),
         )

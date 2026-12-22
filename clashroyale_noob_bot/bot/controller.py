@@ -31,6 +31,7 @@ from clashroyale_noob_bot.constants.device_screen import (
     DISPLAY_HEIGHT,
     DISPLAY_WIDTH,
 )
+from clashroyale_noob_bot.game.cards import DECK_SIZE
 from clashroyale_noob_bot.utils.error_handling import WikifiedError
 
 
@@ -156,8 +157,11 @@ class BotController:
 
     def copy_deck(self) -> dict[str, object]:
         """Read the user's eight deck cards from a fresh device screenshot
-        and save them into bot.deck. Raises PlayRejected if the bot isn't
-        running; DeckReadError if the screen can't be read as a deck.
+        and merge the recognized ones into bot.deck. Unrecognized slots keep
+        their current value, so a partial read still updates the deck.
+
+        Raises PlayRejected if the bot isn't running; DeckReadError if the
+        screen can't be read at all.
 
         The slow vision model (``vision`` package) is tried first when it's
         configured and not off; local CV always falls back, so Copy Deck
@@ -190,13 +194,24 @@ class BotController:
         else:
             reader = DeckScreenReader()
         result = reader.read(screenshot)
-        deck = [card.name for card in result.cards]
+
+        # Merge recognized cards into the current deck, leaving unrecognized
+        # slots untouched.
+        with self._config_lock:
+            current_deck = list(self.config.bot.deck)
+        deck = list(current_deck)
+        for index in result.recognized:
+            if index < len(deck):
+                deck[index] = result.cards[index].name
         self.update_config({"bot": {"deck": deck}})
+        recognized_count = len(result.recognized)
         return {
             "deck": deck,
             "source": result.source,
             "confidence": round(float(result.confidence), 3),
             "note": result.note,
+            "recognized": recognized_count,
+            "total": DECK_SIZE,
         }
 
     @property
