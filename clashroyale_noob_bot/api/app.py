@@ -248,9 +248,15 @@ def create_app(
         Each message is a single binary frame:
 
             [2 bytes: header length (big-endian uint16)]
-            [N bytes: JSON header {"seq", "capture_ts", "mono_ts",
-                                    "width", "height", "jpeg_len"}]
+            [N bytes: JSON header {"seq", "capture_ts",
+                                    "server_received_ts", "width", "height",
+                                    "jpeg_len"}]
             [M bytes: JPEG image data]
+
+        ``capture_ts`` is the device's reported capture time (device monotonic
+        clock). ``server_received_ts`` is Python ``time.time()`` epoch seconds
+        when the capture client received the frame; browsers can compare it
+        against ``performance.now()`` to measure capture-to-display latency.
 
         Reads from the same shared ``ScreenCapture`` the bot's perception
         pipeline uses, so the dashboard and the bot never open competing
@@ -265,23 +271,27 @@ def create_app(
             return
 
         last_seq = 0
+        frames_sent = 0
+        frames_dropped = 0
+        fps_start = time.monotonic()
         try:
             while True:
                 frame = screen_capture.latest()
                 if frame is not None and frame.seq != last_seq:
+                    if last_seq != 0 and frame.seq != last_seq + 1:
+                        frames_dropped += frame.seq - last_seq - 1
                     last_seq = frame.seq
                     jpeg = encode_jpeg(frame.image)
                     header = {
                         "seq": frame.seq,
                         "capture_ts": frame.captured,
-                        "mono_ts": time.monotonic(),
+                        "server_received_ts": frame.server_received,
                         "width": frame.width,
                         "height": frame.height,
                         "jpeg_len": len(jpeg),
                     }
                     header_bytes = json.dumps(header).encode("utf-8")
                     if len(header_bytes) > 65535:
-                        # Shouldn't happen, but guard against it.
                         logger.warning("Video header too large; skipping frame")
                         continue
                     message = (
@@ -290,6 +300,16 @@ def create_app(
                         + jpeg
                     )
                     await websocket.send_bytes(message)
+                    frames_sent += 1
+                    now = time.monotonic()
+                    if now - fps_start >= 1.0:
+                        # Log video FPS and dropped frames for diagnostics.
+                        logger.debug(
+                            f"Video: {frames_sent} fps, {frames_dropped} dropped"
+                        )
+                        frames_sent = 0
+                        frames_dropped = 0
+                        fps_start = now
                 else:
                     await asyncio.sleep(0.005)
         except (WebSocketDisconnect, RuntimeError, OSError):

@@ -168,6 +168,11 @@ class Observation:
     # The card the bot last played, while the frames don't yet show it
     # played. The bot won't play again until they do.
     pending: PendingPlay | None
+    # The sequence number of the source capture frame this observation was
+    # read from. Associates detection results with the exact source frame.
+    capture_seq: int = 0
+    # The device's reported capture time for the source frame, in seconds.
+    capture_ts: float = 0.0
 
 
 type ObservationCallback = Callable[[Observation], None]
@@ -237,6 +242,12 @@ class Bot:
         self._frame_times: deque[tuple[int, float]] = deque(
             maxlen=FRAME_HISTORY
         )
+        # Inference performance tracking.
+        self._inference_durations: deque[float] = deque(maxlen=FRAME_HISTORY)
+        self._inference_fps_start = time.monotonic()
+        self._inference_frame_count = 0
+        self._inference_fps = 0.0
+        self._last_inference_duration: float | None = None
 
         # The longest the bot waits for a card it played to show as played.
         self.play_action_delay = config.ingame.play_action
@@ -289,6 +300,16 @@ class Bot:
         if value != self._mode:
             logger.info(f"Bot mode is now {value}")
             self._mode = value
+
+    @property
+    def inference_fps(self) -> float:
+        """Measured perception inference frames per second."""
+        return self._inference_fps
+
+    @property
+    def last_inference_duration(self) -> float | None:
+        """Seconds spent in the last StateReader.run() call, or None."""
+        return self._last_inference_duration
 
     def _log_and_wait(self, prefix: str, delay: float) -> None:
         suffix = ""
@@ -420,16 +441,39 @@ class Bot:
         # configured. Otherwise fall back to the emulator's own screenshot
         # capture (backward compatibility).
         screenshot = None
+        capture_seq = 0
+        capture_ts = 0.0
         if self.frame_source is not None:
             frame = self.frame_source.get_latest()
             if frame is not None:
                 screenshot = frame.image
+                capture_seq = frame.seq
+                capture_ts = frame.captured
         if screenshot is None:
             screenshot = self.emulator.take_screenshot()
         if screenshot is None:
             return None
+        # Measure perception (StateReader) inference time separately from
+        # capture so we can report capture FPS vs. inference FPS.
+        inference_start = time.monotonic()
         state = self.state_reader.run(screenshot)
+        inference_duration = time.monotonic() - inference_start
+        self._last_inference_duration = inference_duration
+        self._inference_durations.append(inference_duration)
+        self._inference_frame_count += 1
+        now = time.monotonic()
+        if now - self._inference_fps_start >= 1.0:
+            self._inference_fps = self._inference_frame_count / (
+                now - self._inference_fps_start
+            )
+            self._inference_frame_count = 0
+            self._inference_fps_start = now
         if state is not None:
+            # Associate the state with the exact source frame so detection
+            # results are never displayed as newer than the image they came
+            # from.
+            state.capture_seq = capture_seq
+            state.capture_ts = capture_ts
             self.visualizer.run(screenshot, state)
         return state
 
@@ -461,6 +505,8 @@ class Bot:
             monotonic=now,
             state=state,
             pending=self.pending_play,
+            capture_seq=state.capture_seq,
+            capture_ts=state.capture_ts,
         )
         if self.on_observation is not None:
             self.on_observation(self.observation)

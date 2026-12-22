@@ -8,9 +8,11 @@ pipeline were throttled by the slowest consumer.
 This module replaces that with a single continuous capture thread:
 
 - One thread keeps asking the screen server for frames as fast as it can.
-- The newest frame is always available via :class:`FrameSource.get_latest()`.
+- The newest frame is always available via :meth:`ScreenCapture.get_latest()`.
 - If consumers fall behind, stale frames are dropped (bounded buffer of one).
 - Reconnection happens automatically if the device disconnects.
+- Every captured frame gets a unique, monotonically increasing sequence number
+  so consumers can detect skipped or stale frames.
 
 The JPEG server on the device still does the JPEG encoding; this module just
 asks for frames continuously instead of one at a time.
@@ -45,8 +47,10 @@ REPLY_TIMEOUT = 5
 
 HEADER = struct.Struct(">4siiiii")
 FRAME = struct.Struct(">qqi")
-NO_NEW_IMAGE = 0
-DISPLAY_OFF = -1
+
+# Response status codes from the screen server.
+NO_NEW_IMAGE = 0  # Server has no newer frame than the last one sent.
+DISPLAY_OFF = -1  # The device's screen is off.
 
 
 class ScreenServerError(Exception):
@@ -58,19 +62,28 @@ class Frame:
     """A single screen capture.
 
     ``image`` is an (H, W, 3) RGB numpy array, or ``None`` when the status
-    isn't a JPEG length (no new image, or display off).
-    ``captured`` is when the device captured it, in seconds (monotonic clock).
+    isn't a valid image (status <= 0).
+    ``captured`` is when the device captured it, in seconds (device monotonic
+    clock, from the JPEG server protocol).
+    ``server_received`` is when the capture client received the frame, in
+    Python ``time.time()`` epoch seconds. This is the timestamp browsers can
+    compare against ``performance.now()`` to measure capture-to-display
+    latency.
     ``seq`` is a monotonically increasing sequence number assigned by this
-    client, so consumers can detect skipped frames.
+    client, so consumers can detect skipped or stale frames.
+    ``status`` is the server response code: > 0 for a valid image (JPEG
+    length in bytes), NO_NEW_IMAGE, or DISPLAY_OFF.
     """
 
     image: np.ndarray | None
     captured: float
+    server_received: float
     seq: int
     width: int
     height: int
     display_width: int
     display_height: int
+    status: int
 
 
 class ScreenCapture:
@@ -78,8 +91,11 @@ class ScreenCapture:
 
     Runs on its own daemon thread. Calls ``frame()`` sends a request and
     waits for the reply as fast as the device can send it; the newest result
-    is always available via :meth:`latest`. If consumers can't keep up,
+    is always available via :meth:`get_latest`. If consumers can't keep up,
     old frames are dropped (bounded buffer of one).
+
+    Only one ADB port forwarding rule is active at a time. It is created on
+    first connect and removed when :meth:`stop` or :meth:`close` is called.
     """
 
     def __init__(
@@ -102,21 +118,49 @@ class ScreenCapture:
         self._closed = threading.Event()
         self._started = False
         self._port: int | None = None
+        self._sock: socket.socket | None = None
+        self._sock_lock = threading.Lock()
+        self._capture_fps = 0.0
+        self._capture_frame_count = 0
+        self._capture_fps_start = time.monotonic()
 
     def start(self) -> None:
         """Start the capture thread. Idempotent."""
         if self._started:
             return
         self._started = True
+        self._stop.clear()
+        self._closed.clear()
         self._thread = threading.Thread(target=self._run, daemon=True, name="capture")
         self._thread.start()
 
     def stop(self) -> None:
-        """Stop the capture thread. Safe to call multiple times."""
+        """Stop the capture thread and release all resources.
+
+        Safe to call multiple times. Removes the ADB port forward and closes
+        the active socket so the capture thread cannot remain alive after
+        shutdown.
+        """
         self._stop.set()
         self._closed.set()
+        # Wake up the socket so a blocking recv returns and the thread exits.
+        with self._sock_lock:
+            sock = self._sock
+            self._sock = None
+            if sock is not None:
+                with contextlib.suppress(OSError):
+                    sock.shutdown(socket.SHUT_RDWR)
+                with contextlib.suppress(OSError):
+                    sock.close()
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(timeout=5)
+        self._remove_forward()
+        self._thread = None
+        self._started = False
+
+    def close(self) -> None:
+        """Stop the capture thread. Safe to call multiple times."""
+        self.stop()
 
     def _next_seq(self) -> int:
         with self._seq_lock:
@@ -136,6 +180,27 @@ class ScreenCapture:
         with self._latest_lock:
             self._latest = frame
 
+    def _remove_forward(self) -> None:
+        """Remove the ADB port forwarding rule for this capture instance."""
+        if self._port is None:
+            return
+        with contextlib.suppress(subprocess.SubprocessError, OSError):
+            subprocess.run(
+                [
+                    ADB_PATH,
+                    "-s",
+                    self.device_serial,
+                    "forward",
+                    "--remove",
+                    f"tcp:{self._port}",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        self._port = None
+
     def _run(self) -> None:
         """Runs on the capture thread: repeatedly asks for frames as fast as
         the device can send them."""
@@ -145,11 +210,28 @@ class ScreenCapture:
                 try:
                     while not self._stop.is_set():
                         frame = client.frame()
-                        if frame.image is not None:
+                        # Always assign a unique sequence number, even for
+                        # NO_NEW_IMAGE and DISPLAY_OFF responses, so consumers
+                        # can detect gaps and staleness.
+                        seq = self._next_seq()
+                        frame = Frame(
+                            image=frame.image,
+                            captured=frame.captured,
+                            server_received=frame.server_received,
+                            seq=seq,
+                            width=frame.width,
+                            height=frame.height,
+                            display_width=frame.display_width,
+                            display_height=frame.display_height,
+                            status=frame.status,
+                        )
+                        if frame.status > 0 and frame.image is not None:
                             self._publish(frame)
+                            self._update_capture_fps()
                         elif frame.status == DISPLAY_OFF:
+                            # Screen off: wait briefly, then try again.
                             self._stop.wait(0.5)
-                        # status == 0 means no new image; just ask again.
+                        # status == NO_NEW_IMAGE: just ask again immediately.
                 except (OSError, EOFError, ScreenServerError):
                     if self._stop.is_set():
                         break
@@ -158,6 +240,7 @@ class ScreenCapture:
                 finally:
                     with contextlib.suppress(Exception):
                         client.close()
+                    client = None
                 if not self._stop.is_set():
                     time.sleep(0.1)
             except Exception:
@@ -165,7 +248,20 @@ class ScreenCapture:
                     logger.exception("Screen capture thread error")
                     time.sleep(0.5)
 
-    def _connect_once(self) -> socket.socket:
+    def _update_capture_fps(self) -> None:
+        self._capture_frame_count += 1
+        now = time.monotonic()
+        elapsed = now - self._capture_fps_start
+        if elapsed >= 1.0:
+            self._capture_fps = self._capture_frame_count / elapsed
+            self._capture_frame_count = 0
+            self._capture_fps_start = now
+
+    def capture_fps(self) -> float:
+        """Return the measured capture frames per second."""
+        return self._capture_fps
+
+    def _connect_once(self) -> JpegScreenClient:
         """Connect to the screen server. Retries until successful or stopped."""
         while not self._stop.is_set():
             sock = self._try_connect()
@@ -174,22 +270,30 @@ class ScreenCapture:
             time.sleep(0.5)
         raise ScreenServerError("Stopped while connecting")
 
-    def _try_connect(self) -> socket.socket | None:
+    def _try_connect(self) -> JpegScreenClient | None:
         """Attempt one connection to the screen server."""
         if self._port is None:
             self._port = self._forward_port()
             if self._port is None:
                 return None
         try:
-            sock = socket.create_connection(("127.0.0.1", self._port), timeout=REPLY_TIMEOUT)
+            sock = socket.create_connection(
+                ("127.0.0.1", self._port), timeout=REPLY_TIMEOUT
+            )
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            with self._sock_lock:
+                if self._stop.is_set():
+                    sock.close()
+                    return None
+                self._sock = sock
             return JpegScreenClient(sock)
         except (OSError, EOFError, ScreenServerError):
             return None
 
     def _forward_port(self) -> int | None:
         """Forward a local port to the device's abstract socket and return the
-        local port number."""
+        local port number. Removes any existing forward first."""
+        self._remove_forward()
         result = subprocess.run(
             [
                 ADB_PATH,
@@ -211,15 +315,16 @@ class ScreenCapture:
             return None
         return int(result.stdout.strip())
 
-    def close(self) -> None:
-        """Stop the capture thread. Safe to call multiple times."""
-        self.stop()
-
 
 class JpegScreenClient:
     """Asks a running server for frames over a socket. Same protocol as the
     original JpegScreenClient but separated so Capture can own its own
-    connection."""
+    connection.
+
+    The server reply contains a captured timestamp and a status code, but
+    does NOT include a sequence number. The sequence number is assigned by
+    ScreenCapture when it publishes the frame.
+    """
 
     def __init__(self, sock: socket.socket) -> None:
         self.sock = sock
@@ -245,6 +350,11 @@ class JpegScreenClient:
         return bytes(buf)
 
     def frame(self) -> Frame:
+        """Request one frame from the server and return the raw response.
+
+        The returned Frame has ``seq=0``; ScreenCapture assigns the real
+        sequence number when it publishes the frame.
+        """
         self.sock.sendall(b"f")
         captured_ns, _sent_ns, status = FRAME.unpack(self._read(FRAME.size))
         image = None
@@ -253,14 +363,22 @@ class JpegScreenClient:
             image = cv2.imdecode(data, cv2.IMREAD_COLOR_RGB)
             if image is None:
                 raise ScreenServerError("The screen server sent a bad JPEG.")
+        elif status in (NO_NEW_IMAGE, DISPLAY_OFF):
+            image = None
+        else:
+            raise ScreenServerError(
+                f"The screen server sent an unknown status: {status}"
+            )
         return Frame(
             image=image,
             captured=captured_ns / 1e9,
+            server_received=time.time(),
             seq=0,
             width=self.size[0],
             height=self.size[1],
             display_width=self.display_size[0],
             display_height=self.display_size[1],
+            status=status,
         )
 
     def close(self) -> None:

@@ -35,3 +35,8 @@ class State:
     # Whether each hand card (cards[1:5]) is in evolved form. Index i
     # corresponds to cards[i + 1]. None/False means not evolved or unknown.
     evo_active: list[bool] = field(default_factory=list)
+    # The sequence number of the source frame this state was read from.
+    capture_seq: int = 0
+    # The device's reported capture time for the source frame, in seconds
+    # (monotonic clock on the device).
+    capture_ts: float = 0.0

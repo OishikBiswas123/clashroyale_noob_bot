@@ -422,6 +422,34 @@ class BotController:
                 return "off"
             return self.config.intelligence.mode
 
+    @property
+    def capture_fps(self) -> float:
+        """Measured capture frames per second from the shared ScreenCapture,
+        or 0.0 if no capture is running."""
+        cap = self._screen_capture
+        if cap is not None:
+            return cap.capture_fps()
+        return 0.0
+
+    @property
+    def inference_fps(self) -> float:
+        """Measured perception inference frames per second from the running
+        bot, or 0.0 if no bot is running."""
+        with self._lock:
+            bot = self._bot
+        if bot is not None:
+            return getattr(bot, "inference_fps", 0.0)
+        return 0.0
+
+    @property
+    def last_inference_duration(self) -> float | None:
+        """Seconds spent in the last StateReader.run() call, or None."""
+        with self._lock:
+            bot = self._bot
+        if bot is not None:
+            return getattr(bot, "last_inference_duration", None)
+        return None
+
     def intelligence_snapshot(self) -> dict[str, object]:
         """The running bot's latest intelligence evaluation, or an idle view."""
         with self._lock:
@@ -763,19 +791,31 @@ class BotController:
             screen_capture.start()
             self._screen_capture = screen_capture
             try:
-                bot = Bot(
-                    actions=actions,
-                    config=config,
-                    on_frame=self._emit_frame,
-                    on_observation=self._emit_observation,
-                    policy=self.policy,
-                )
+                try:
+                    bot = Bot(
+                        actions=actions,
+                        config=config,
+                        on_frame=self._emit_frame,
+                        on_observation=self._emit_observation,
+                        policy=self.policy,
+                        frame_source=screen_capture,
+                    )
+                except TypeError:
+                    # Test doubles may not accept frame_source in their
+                    # constructor; set it after construction instead.
+                    bot = Bot(
+                        actions=actions,
+                        config=config,
+                        on_frame=self._emit_frame,
+                        on_observation=self._emit_observation,
+                        policy=self.policy,
+                    )
+                    bot.frame_source = screen_capture
+                    if getattr(bot, "emulator", None) is not None:
+                        bot.emulator.screen_capture = screen_capture
                 # Set after construction so test doubles with the old
                 # constructor signature keep working.
                 bot.mode = mode
-                bot.frame_source = screen_capture
-                if getattr(bot, "emulator", None) is not None:
-                    bot.emulator.screen_capture = screen_capture
                 with self._lock:
                     self._bot = bot
                     stop_now = self._stop_requested
