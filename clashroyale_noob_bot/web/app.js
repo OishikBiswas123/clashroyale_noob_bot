@@ -507,6 +507,11 @@ function selectDeckCard(slot, cardName) {
   saveDeckSlot(slot, cardName);
 }
 
+/** Persist the in-memory config to config.yaml on disk so it survives restart. */
+async function saveConfigToDisk() {
+  await api("POST", "/config/save");
+}
+
 async function saveDeckSlot(slot, value) {
   const note = $("deck-edit-note");
   const trimmed = value.trim();
@@ -539,8 +544,9 @@ async function saveDeckSlot(slot, value) {
       }
     }
     await api("PATCH", "/config", { bot: { deck } });
+    await saveConfigToDisk();
     note.classList.remove("error");
-    note.textContent = `Slot ${slot + 1} updated.`;
+    note.textContent = `Slot ${slot + 1} updated and saved.`;
     setTimeout(() => { note.textContent = ""; }, 2000);
     // Refresh to show validated value.
     showConfig(await api("GET", "/config"));
@@ -561,8 +567,9 @@ async function saveDeckEvo(slot, isEvo) {
       : new Array(DECK_SIZE).fill(false);
     evo[slot] = isEvo;
     await api("PATCH", "/config", { bot: { deck_evo: evo } });
+    await saveConfigToDisk();
     note.classList.remove("error");
-    note.textContent = `Slot ${slot + 1} evo: ${isEvo ? "on" : "off"}.`;
+    note.textContent = `Slot ${slot + 1} evo: ${isEvo ? "on" : "off"} saved.`;
     setTimeout(() => { note.textContent = ""; }, 2000);
     // Refresh to show validated value.
     showConfig(await api("GET", "/config"));
@@ -577,8 +584,9 @@ async function saveDeckChampion(isChampion) {
   const note = $("deck-edit-note");
   try {
     await api("PATCH", "/config", { bot: { deck_champion: isChampion } });
+    await saveConfigToDisk();
     note.classList.remove("error");
-    note.textContent = `Slot 2 champion: ${isChampion ? "on" : "off"}.`;
+    note.textContent = `Slot 2 champion: ${isChampion ? "on" : "off"} saved.`;
     setTimeout(() => { note.textContent = ""; }, 2000);
     showConfig(await api("GET", "/config"));
   } catch (e) {
@@ -592,8 +600,9 @@ async function saveDeckSlot3Type(type) {
   const note = $("deck-edit-note");
   try {
     await api("PATCH", "/config", { bot: { deck_slot3_type: type } });
+    await saveConfigToDisk();
     note.classList.remove("error");
-    note.textContent = `Slot 3 type: ${type}.`;
+    note.textContent = `Slot 3 type: ${type} saved.`;
     setTimeout(() => { note.textContent = ""; }, 2000);
     showConfig(await api("GET", "/config"));
   } catch (e) {
@@ -658,6 +667,19 @@ async function copyDeck() {
 }
 
 $("deck-copy").addEventListener("click", () => { void copyDeck(); });
+$("deck-save").addEventListener("click", async () => {
+  try {
+    await saveConfigToDisk();
+    const note = $("deck-edit-note");
+    note.classList.remove("error");
+    note.textContent = "All changes saved to config.yaml.";
+    setTimeout(() => { note.textContent = ""; }, 2000);
+  } catch (e) {
+    const note = $("deck-edit-note");
+    note.classList.add("error");
+    note.textContent = e.message;
+  }
+});
 
 function showConfig(next) {
   config = next;
