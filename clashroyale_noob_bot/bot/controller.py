@@ -23,6 +23,7 @@ from clashroyale_noob_bot.bot.plays import (
     Reason,
 )
 from clashroyale_noob_bot.bot.policy import Policy
+from clashroyale_noob_bot.capture import ScreenCapture
 from clashroyale_noob_bot.config import (
     Config,
     IntelligenceMode,
@@ -34,6 +35,10 @@ from clashroyale_noob_bot.config import (
 from clashroyale_noob_bot.constants.device_screen import (
     DISPLAY_HEIGHT,
     DISPLAY_WIDTH,
+)
+from clashroyale_noob_bot.constants.screenshot import (
+    SCREENSHOT_HEIGHT,
+    SCREENSHOT_WIDTH,
 )
 from clashroyale_noob_bot.game.cards import DECK_SIZE
 from clashroyale_noob_bot.utils.error_handling import WikifiedError
@@ -88,6 +93,11 @@ class BotController:
         # Serialises concurrent config changes and the snapshot each new bot
         # takes.
         self._config_lock = threading.RLock()
+        # The shared screen capture source, created when the bot starts and
+        # shared between the emulator, the bot's perception pipeline, and
+        # the dashboard WebSocket. Only one connection to the device's JPEG
+        # server exists at a time.
+        self._screen_capture: ScreenCapture | None = None
         # The deck the running bot is actually using (from its deep-copied
         # config at start time). Distinct from self.config.bot.deck which
         # may have changed since the bot started.
@@ -134,7 +144,7 @@ class BotController:
         self, listener: Callable[[Observation], None]
     ) -> None:
         """Stop calling listener with frame observations."""
-        with self._listeners_lock, contextlib.suppress(ValueError):
+        with self._listeners_lock:
             self._observation_listeners.remove(listener)
 
     @property
@@ -242,7 +252,8 @@ class BotController:
 
     @property
     def deck_sync_status(self) -> dict[str, object]:
-        """Compare the configured deck with the last actual in-game deck.
+        """Compare the configured deck with the last actual in-game deck
+        read from Copy Deck.
 
         Returns a dict with:
 
@@ -367,6 +378,11 @@ class BotController:
         with self._lock:
             bot = self._bot
         return bot is not None and bot.is_external
+
+    @property
+    def screen_capture(self) -> ScreenCapture | None:
+        """The shared screen capture source, or None if no bot is running."""
+        return self._screen_capture
 
     @property
     def active_actions(self) -> Sequence[type[Action]]:
@@ -506,9 +522,8 @@ class BotController:
         y2: float,
         duration_ms: int = 300,
     ) -> None:
-        """Swipe across the device screen from (x1, y1) to (x2, y2) in
-        normalised [0, 1] coordinates over duration_ms milliseconds. Works
-        while the bot is running or paused."""
+        """Swipe from (x1, y1) to (x2, y2) over duration_ms milliseconds, in
+        device display coordinates."""
         bot = self._running_bot()
         bot.emulator.swipe(
             x1 * DISPLAY_WIDTH,
@@ -592,7 +607,7 @@ class BotController:
         self, listener: Callable[[BotStatus], None]
     ) -> None:
         """Stop calling listener on status changes."""
-        with self._listeners_lock, contextlib.suppress(ValueError):
+        with self._listeners_lock:
             self._status_listeners.remove(listener)
 
     @property
@@ -737,25 +752,41 @@ class BotController:
                 if self._actions is not None
                 else actions_for_deck(config.bot.deck)
             )
-            bot = Bot(
-                actions=actions,
-                config=config,
-                on_frame=self._emit_frame,
-                on_observation=self._emit_observation,
-                policy=self.policy,
+            # Create a shared screen capture source so the dashboard and the
+            # bot's perception pipeline both read from one JPEG server
+            # connection instead of each opening their own.
+            screen_capture = ScreenCapture(
+                config.adb.device_serial,
+                SCREENSHOT_WIDTH,
+                SCREENSHOT_HEIGHT,
             )
-            # Set after construction so test doubles with the old
-            # constructor signature keep working.
-            bot.mode = mode
-            with self._lock:
-                self._bot = bot
-                stop_now = self._stop_requested
-            self._set_active_deck(config.bot.deck)
-            if stop_now:
-                bot.stop()
-            elif bot.is_paused:
-                self._emit_status()
-            bot.run()
+            screen_capture.start()
+            self._screen_capture = screen_capture
+            try:
+                bot = Bot(
+                    actions=actions,
+                    config=config,
+                    on_frame=self._emit_frame,
+                    on_observation=self._emit_observation,
+                    policy=self.policy,
+                )
+                # Set after construction so test doubles with the old
+                # constructor signature keep working.
+                bot.mode = mode
+                bot.frame_source = screen_capture
+                if getattr(bot, "emulator", None) is not None:
+                    bot.emulator.screen_capture = screen_capture
+                with self._lock:
+                    self._bot = bot
+                    stop_now = self._stop_requested
+                self._set_active_deck(config.bot.deck)
+                if stop_now:
+                    bot.stop()
+                elif bot.is_paused:
+                    self._emit_status()
+                bot.run()
+            finally:
+                screen_capture.stop()
         except Exception as e:
             # Raising here would only reach the console, so log instead:
             # that reaches the console, the log file and the API event stream.
@@ -771,5 +802,6 @@ class BotController:
                 self._thread = None
                 self._observation = None
                 self._stop_requested = False
+            self._screen_capture = None
             logger.info("Bot stopped")
             self._emit_status()

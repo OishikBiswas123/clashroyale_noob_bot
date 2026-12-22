@@ -26,6 +26,17 @@ from clashroyale_noob_bot.jpeg_screen import (
 )
 from clashroyale_noob_bot.utils.error_handling import WikifiedError
 
+# Imported lazily to avoid circular imports: capture imports emulator.
+ScreenCapture = None
+
+
+def _get_screen_capture() -> type:
+    """Lazily import ScreenCapture to avoid circular imports."""
+    global ScreenCapture
+    if ScreenCapture is None:
+        from clashroyale_noob_bot.capture import ScreenCapture
+    return ScreenCapture
+
 
 def parse_wm_size(output: str) -> tuple[str | None, str]:
     """(override, physical) from ``adb shell wm size``,
@@ -42,18 +53,13 @@ MIN_SDK = 28
 
 
 class Emulator:
-    # How long the screen server may go without a picture: before the first
-    # one, and once the bot has had one.
     FIRST_FRAME_TIMEOUT = 15
     FRAME_TIMEOUT = 5
-    # How often to ask again while the JPEG server has no picture yet, or
-    # the screen is off.
     JPEG_RETRY_DELAY = 0.05
     SCREEN_OFF_RETRY_DELAY = 0.5
-    # Timeout for one-off adb commands, so a dead link can't hang forever.
     COMMAND_TIMEOUT = 30
 
-    def __init__(self, device_serial: str) -> None:
+    def __init__(self, device_serial: str, screen_capture: object | None = None) -> None:
         self.device_serial = device_serial
 
         # Sends the frames: see jpeg_screen.py.
@@ -68,6 +74,10 @@ class Emulator:
         self._input_lock = threading.Lock()
         self._closed = threading.Event()
         self._last_frame: np.ndarray | None = None
+        # Shared screen capture source. If provided, take_screenshot() reads
+        # from it instead of making its own JPEG screen connection. Only one
+        # connection to the device's JPEG server is allowed at a time.
+        self.screen_capture = screen_capture
 
         self._check_adb()
         self._restart_server()
@@ -75,7 +85,10 @@ class Emulator:
         self._check_android_version()
         try:
             self._set_display()
-            self._start_screen()
+            # Only start the JPEG screen server if no shared capture is
+            # provided. The capture thread owns the single device connection.
+            if screen_capture is None:
+                self._start_screen()
         except BaseException:
             # Puts the display back, and stops whatever had started.
             self.close()
@@ -378,6 +391,18 @@ class Emulator:
         Returns None once the emulator is closed. Raises WikifiedError if
         the connection to the server is lost, or no picture comes.
         """
+        # If a shared screen capture is running, read from it instead of
+        # making our own screenshot request. This lets the dashboard and
+        # the bot's perception pipeline share one connection to the device.
+        screen_capture = self.screen_capture
+        if screen_capture is not None:
+            frame = screen_capture.get_latest()
+            if frame is not None:
+                self._last_frame = frame.image
+                return frame.image
+            # No frame yet - return None rather than blocking.
+            return None
+
         screen = self.screen
         if screen is None:
             return None
@@ -407,8 +432,9 @@ class Emulator:
                         "come on."
                     )
                     warned_off = True
-                self._closed.wait(self.SCREEN_OFF_RETRY_DELAY)
-                deadline = time.monotonic() + timeout
+                    self._closed.wait(self.SCREEN_OFF_RETRY_DELAY)
+                    deadline = time.monotonic() + timeout
+                    continue
                 continue
             if self._last_frame is not None:
                 return self._last_frame

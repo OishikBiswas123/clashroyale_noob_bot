@@ -50,7 +50,9 @@ device, so serve it on localhost unless the network is trusted.
 import asyncio
 import contextlib
 import functools
+import json
 import os
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any
 
@@ -60,6 +62,7 @@ from fastapi import APIRouter, FastAPI, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.websockets import WebSocketDisconnect
 from fastmcp.utilities.lifespan import combine_lifespans
+from loguru import logger
 
 from clashroyale_noob_bot.api.events import EventHub
 from clashroyale_noob_bot.api.mcp import create_mcp
@@ -67,6 +70,7 @@ from clashroyale_noob_bot.api.operations import (
     ApiError,
     LatestFrame,
     Operation,
+    encode_jpeg,
     operations,
     returns_jpeg,
 )
@@ -236,6 +240,60 @@ def create_app(
         await websocket.accept()
         with hub.frames.subscribe() as queue:
             await _pump(websocket, queue, websocket.send_bytes)
+
+    @router.websocket("/video")
+    async def video(websocket: WebSocket) -> None:
+        """Continuous live video stream from the shared screen capture.
+
+        Each message is a single binary frame:
+
+            [2 bytes: header length (big-endian uint16)]
+            [N bytes: JSON header {"seq", "capture_ts", "mono_ts",
+                                    "width", "height", "jpeg_len"}]
+            [M bytes: JPEG image data]
+
+        Reads from the same shared ``ScreenCapture`` the bot's perception
+        pipeline uses, so the dashboard and the bot never open competing
+        connections to the device.
+        """
+        await websocket.accept()
+        screen_capture = controller.screen_capture
+        if screen_capture is None:
+            await websocket.close(
+                code=1011, reason="No screen capture available (bot not running)"
+            )
+            return
+
+        last_seq = 0
+        try:
+            while True:
+                frame = screen_capture.latest()
+                if frame is not None and frame.seq != last_seq:
+                    last_seq = frame.seq
+                    jpeg = encode_jpeg(frame.image)
+                    header = {
+                        "seq": frame.seq,
+                        "capture_ts": frame.captured,
+                        "mono_ts": time.monotonic(),
+                        "width": frame.width,
+                        "height": frame.height,
+                        "jpeg_len": len(jpeg),
+                    }
+                    header_bytes = json.dumps(header).encode("utf-8")
+                    if len(header_bytes) > 65535:
+                        # Shouldn't happen, but guard against it.
+                        logger.warning("Video header too large; skipping frame")
+                        continue
+                    message = (
+                        len(header_bytes).to_bytes(2, "big")
+                        + header_bytes
+                        + jpeg
+                    )
+                    await websocket.send_bytes(message)
+                else:
+                    await asyncio.sleep(0.005)
+        except (WebSocketDisconnect, RuntimeError, OSError):
+            pass
 
     app.include_router(router)
 

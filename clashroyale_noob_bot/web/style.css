@@ -156,6 +156,17 @@ main {
 }
 .shot.live .empty { display: none; }
 
+.video-status {
+  position: absolute; top: 8px; right: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; color: var(--muted);
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 8px; pointer-events: none;
+}
+.video-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.video-dot.connected { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.video-dot.disconnected { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+
 /* Decks */
 .deck-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));

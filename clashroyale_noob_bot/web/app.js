@@ -130,7 +130,7 @@ function showStatus(next) {
     drawOpponentDeck([]);
     clearShot();
   }
-  syncFrames();
+  syncVideo();
 }
 
 function showMode(next) {
@@ -765,13 +765,17 @@ stream("/states", {
 
 // ---- Screenshot ------------------------------------------------------
 // The emulator's screen with the bot's detections drawn on it, from
-// /api/frames. The bot only encodes frames while someone subscribes, so the
-// socket is open only while the bot is running.
+// /api/video. A continuous WebSocket video stream: one binary message per
+// frame, each with a JSON header and JPEG payload. Independent of vision
+// inference — the dashboard shows video at capture FPS while the bot
+// processes frames at its own rate.
 
-let stopFrames = null;
-let shotUrl = null;
-let pendingUrl = null;
-let lastShotAt = 0;
+let stopVideo = null;
+let videoConnected = false;
+let videoFps = 0;
+let videoLatency = 0;
+let videoFrameCount = 0;
+let videoFpsStart = 0;
 
 function clearShot() {
   $("shot").classList.remove("live");
@@ -782,37 +786,16 @@ function clearShot() {
   shotUrl = null;
 }
 
-/** Open the frame socket while it's wanted, close it otherwise. */
-function syncFrames() {
-  const want = isActive();
-  if (want && !stopFrames) {
-    stopFrames = stream("/frames", {
-      binary: true,
-      onMessage(blob) {
-        const url = URL.createObjectURL(blob);
-        const img = $("shot-img");
-        if (pendingUrl) URL.revokeObjectURL(pendingUrl);
-        pendingUrl = url;
-        img.onload = () => {
-          if (pendingUrl === url) pendingUrl = null;
-          if (shotUrl && shotUrl !== url) URL.revokeObjectURL(shotUrl);
-          shotUrl = url;
-        };
-        img.onerror = () => {
-          if (pendingUrl === url) pendingUrl = null;
-          URL.revokeObjectURL(url);
-        };
-        img.src = url;
-        lastShotAt = Date.now();
-        $("shot").classList.add("live");
-      },
-    });
-  } else if (!want && stopFrames) {
-    stopFrames();
-    stopFrames = null;
-  }
-  if (!want) clearShot();
-  showShotMessage();
+function showVideoStatus(connected) {
+  videoConnected = connected;
+  const dot = $("video-dot");
+  const text = $("video-text");
+  if (!dot || !text) return;
+  dot.classList.toggle("connected", connected);
+  dot.classList.toggle("disconnected", !connected);
+  text.textContent = connected
+    ? `Video: live (${videoFps} FPS, ~${Math.round(videoLatency)} ms)`
+    : "Video: disconnected";
 }
 
 function showShotMessage() {
@@ -825,6 +808,81 @@ function showShotMessage() {
   else message = "Waiting for the first frame… Screenshots show during battles. If none come, restart the bot: it only reads this setting when it starts.";
   $("shot-msg").textContent = message;
   $("shot-enable").hidden = !active || annotating;
+}
+
+/** Open the video socket while the bot is active, close it otherwise. */
+function syncVideo() {
+  const want = isActive();
+  if (want && !stopVideo) {
+    stopVideo = stream("/video", {
+      binary: true,
+      onOpen() {
+        showVideoStatus(true);
+        videoFrameCount = 0;
+        videoFpsStart = performance.now();
+      },
+      onMessage(blob) {
+        // Binary frame: [2 bytes: header length][JSON header][JPEG bytes]
+        const reader = new FileReader();
+        reader.onload = () => {
+          const bytes = new Uint8Array(reader.result);
+          if (bytes.length < 2) return;
+          const headerLen = (bytes[0] << 8) | bytes[1];
+          if (bytes.length < 2 + headerLen) return;
+          const headerText = new TextDecoder().decode(bytes.slice(2, 2 + headerLen));
+          let header;
+          try {
+            header = JSON.parse(headerText);
+          } catch {
+            return;
+          }
+          const jpegBytes = bytes.slice(2 + headerLen);
+          const blob = new Blob([jpegBytes], { type: "image/jpeg" });
+          const url = URL.createObjectURL(blob);
+          const img = $("shot-img");
+          if (pendingUrl) URL.revokeObjectURL(pendingUrl);
+          pendingUrl = url;
+          img.onload = () => {
+            if (pendingUrl === url) pendingUrl = null;
+            if (shotUrl && shotUrl !== url) URL.revokeObjectURL(shotUrl);
+            shotUrl = url;
+          };
+          img.onerror = () => {
+            if (pendingUrl === url) pendingUrl = null;
+            URL.revokeObjectURL(url);
+          };
+          img.src = url;
+          lastShotAt = performance.now();
+          $("shot").classList.add("live");
+
+          // FPS and latency tracking.
+          videoFrameCount++;
+          const now = performance.now();
+          if (now - videoFpsStart >= 1000) {
+            videoFps = videoFrameCount;
+            videoFrameCount = 0;
+            videoFpsStart = now;
+          }
+          if (header.mono_ts != null) {
+            videoLatency = (now - header.mono_ts * 1000);
+          }
+          showVideoStatus(true);
+        };
+        reader.readAsArrayBuffer(blob);
+      },
+      onClose() {
+        showVideoStatus(false);
+      },
+    });
+  } else if (!want && stopVideo) {
+    stopVideo();
+    stopVideo = null;
+  }
+  if (!want) {
+    clearShot();
+    showVideoStatus(false);
+  }
+  showShotMessage();
 }
 
 $("shot-enable").onclick = async () => {

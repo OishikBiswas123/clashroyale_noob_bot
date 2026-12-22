@@ -21,6 +21,7 @@ from clashroyale_noob_bot.bot.plays import (
 )
 from clashroyale_noob_bot.bot.policy import Policy, ScoringPolicy
 from clashroyale_noob_bot.bot.visualizer import FrameCallback, Visualizer
+from clashroyale_noob_bot.capture import ScreenCapture
 from clashroyale_noob_bot.config import Config
 from clashroyale_noob_bot.constants.device_screen import (
     DISPLAY_HEIGHT,
@@ -184,6 +185,7 @@ class Bot:
         device: Device | None = None,
         state_reader: StateSource | None = None,
         visualizer: FrameViewer | None = None,
+        frame_source: ScreenCapture | None = None,
         mode: BotMode = "battle",
     ) -> None:
         """Without ``device``, ``state_reader`` or ``visualizer``, the bot makes
@@ -255,8 +257,12 @@ class Bot:
         # The emulator owns a screen-recording process and a frame thread,
         # so it is created last and closed again if anything after it fails.
         if device is None:
-            device = Emulator(device_serial=config.adb.device_serial)
+            device = Emulator(
+                device_serial=config.adb.device_serial,
+                screen_capture=frame_source,
+            )
         self.emulator = device
+        self.frame_source = frame_source
         try:
             if config.bot.load_deck:
                 self.emulator.load_deck(cards)
@@ -410,7 +416,16 @@ class Bot:
         }
 
     def compute_state(self) -> State | None:
-        screenshot = self.emulator.take_screenshot()
+        # Get the newest frame from the shared capture source if one is
+        # configured. Otherwise fall back to the emulator's own screenshot
+        # capture (backward compatibility).
+        screenshot = None
+        if self.frame_source is not None:
+            frame = self.frame_source.get_latest()
+            if frame is not None:
+                screenshot = frame.image
+        if screenshot is None:
+            screenshot = self.emulator.take_screenshot()
         if screenshot is None:
             return None
         state = self.state_reader.run(screenshot)
