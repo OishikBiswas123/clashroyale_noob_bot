@@ -1,8 +1,6 @@
 # CONTEXT.md — Clash Royale Noob Bot Handoff
 
-> Generated after completing Phases 1–3. Git status: clean. Three commits:
-> `0bc20a5` (Phase 3), `b1257af` (Phase 2), `e55d822` (Phase 1). Full test
-> suite: **833 passed**. Ruff: clean. `node --check web/app.js`: passes.
+> Generated after completing Phases 1–3 + Phase 6 (live video streaming). Git status: clean. Twelve commits: `0bc20a5` (Phase 3), `b1257af` (Phase 2), `e55d822` (Phase 1), `3d8cd2d` (Phases 1-5 deck sync/evo/champion), `ae0e4bc` (Phase 6 live video streaming). Full test suite: **833 passed**. Ruff: clean on all touched files. `node --check web/app.js`: passes.
 
 ---
 
@@ -28,7 +26,9 @@ the critical path.
 - **API/WebSocket surface:** `/api` (status, mode, start/stop/pause/resume,
   battle/teach/observe, deck/copy, config, intelligence catalog/decision/economy,
   vision/health, state, actions, play/tap/swipe, screenshot.jpg) plus WS
-  `/states`, `/events`, `/frames`.
+  `/states`, `/events`, `/frames`, `/video` (continuous live video stream;
+  binary per frame: [2-byte header len][JSON header {seq, capture_ts, mono_ts,
+  width, height, jpeg_len}][JPEG bytes]).
 - **Bot modes:** `observe` (watch, never taps), `battle` (plays + auto-start),
   `teach` (never taps; records user play via `on_teach_frame` hook).
 - **Latency contract:** frame capture ~50 ms, unit detector ~12 ms, card
@@ -82,9 +82,11 @@ the critical path.
 | `clashroyale_noob_bot/vision/config.py` | **NEW.** `VlmConfig(mode, model, base_url, api_key, configured)` + `key_masked` property; `load_vlm_config()` from env (`NVIDIA_API_KEY`, `VLM_MODE`, `VLM_MODEL`, `VLM_BASE_URL`) + untracked `config.secret.yaml`; defaults `off`/`nvidia/nemotron-3.5-super-vl-120b-a12b`. |
 | `clashroyale_noob_bot/vision/client.py` | **NEW.** `VlmClient` — `available()`, `scene_reader(image_bytes) -> list[str]\|None` (never raises), `health(force=)` cached 60 s; urllib POST to NVIDIA `/v1/chat/completions` with base64 data-URL image; retries/backoff; key never logged/returned. |
 | `clashroyale_noob_bot/vision/merge.py` | **NEW.** `VlmExtra(source, value, confidence, ttl_seconds)` + `merge_into(extras, key, extra)` — VLM opinions never override hard CV numbers. |
+| `clashroyale_noob_bot/capture/__init__.py` | **NEW (Phase 6).** `ScreenCapture(device_serial, width, height)` — dedicated daemon thread continuously pulling JPEG frames from device JPEG server (adb forward `tcp:0` → `localabstract:jpeg_server`), bounded latest-frame buffer (size=1), auto-reconnect on disconnect, `latest()`/`get_latest()`; `Frame` dataclass (image, captured, seq, width, height, display_width, display_height). |
+| `clashroyale_noob_bot/capture/frame_source.py` | **NEW (Phase 6).** `FrameSource` singleton wrapping `ScreenCapture`; `start()`/`stop()`/`get_latest()`/`subscribe(callback)`/`unsubscribe()`. Module-level `frame_source()` / `start_frame_source()` / `stop_frame_source()` / `latest_frame()` helpers. One shared JPEG server connection for dashboard + bot perception. |
 | `clashroyale_noob_bot/bot/__init__.py` | Package marker. |
-| `clashroyale_noob_bot/bot/bot.py` | `Bot` — `__init__(…, mode="battle", on_teach_frame=…)`; `mode`, `is_paused`, `pause/resume`, `intelligence_mode`, `intelligence_snapshot()`, `economy_snapshot()`, `step(state)`, `_handle_game_step(state)` (teach → `on_teach_frame`, never taps; observe → never plays; battle → policy.choose + check + make), `_serve_request()`, `_try_recover_unknown()` (battle only). |
-| `clashroyale_noob_bot/bot/controller.py` | `BotController` — `start(mode)`, `stop()`, `pause()`, `resume()`, `set_mode()`, `copy_deck()` (**injects `VlmClient` into `DeckScreenReader(vlm=…)` when available; CV fallback**), `tap()`, `swipe()`, `submit_play()`, `update_config()`, `intelligence_snapshot()`, `economy_snapshot()`, `active_mode`, `active_actions`, `active_policy`, `_run(config, mode)` on daemon thread. |
+| `clashroyale_noob_bot/bot/bot.py` | `Bot` — `__init__(…, frame_source=None, mode="battle", on_teach_frame=…)`; `mode`, `is_paused`, `pause/resume`, `intelligence_mode`, `intelligence_snapshot()`, `economy_snapshot()`, `step(state)`, `compute_state()` (reads from `frame_source.get_latest()` if set, else `emulator.take_screenshot()`), `_handle_game_step(state)` (teach → `on_teach_frame`, never taps; observe → never plays; battle → policy.choose + check + make), `_serve_request()`, `_try_recover_unknown()` (battle only). |
+| `clashroyale_noob_bot/bot/controller.py` | `BotController` — `start(mode)`, `stop()`, `pause()`, `resume()`, `set_mode()`, `copy_deck()` (**injects `VlmClient` into `DeckScreenReader(vlm=…)` when available; CV fallback**), `tap()`, `swipe()`, `submit_play()`, `update_config()`, `intelligence_snapshot()`, `economy_snapshot()`, `active_mode`, `active_actions`, `active_policy`, `screen_capture` property, `_run(config, mode)` on daemon thread (creates shared `ScreenCapture`, passes to `Emulator` and `Bot`). |
 | `clashroyale_noob_bot/bot/plays.py` | `Play`, `PlayRejected`, `Reason`, `PlayRequest`, `PlayResult`, `PlayRequests`, `check(state, play)`. |
 | `clashroyale_noob_bot/bot/policy.py` | `Policy` base + `ScoringPolicy` fallback. |
 | `clashroyale_noob_bot/bot/visualizer.py` | `Visualizer` — annotates frames (`show_images`/`save_images`/`save_labels`). |
@@ -93,7 +95,7 @@ the critical path.
 | `clashroyale_noob_bot/actions/generic/*.py` | `bridge_action`, `defense_action`, `overhead_action`, `spell_action`, `king_action` — generic fallbacks by card type. |
 | `clashroyale_noob_bot/actions/*_action.py` | Dedicated actions: archers, arrows, bats, baby_dragon, cannon, fireball, giant, goblin_barrel, knight, minipekka, musketeer, witch, zap. |
 | `clashroyale_noob_bot/api/__init__.py` | Package marker. |
-| `clashroyale_noob_bot/api/app.py` | `create_app(controller, hub, host)` — FastAPI app, registers operations routes, WS `/states`/`/events`/`/frames`, serves `/`, `/style.css`, `/app.js`, `/logo.svg`; MCP at `/mcp`; `SameOriginOnly` loopback middleware. |
+| `clashroyale_noob_bot/api/app.py` | `create_app(controller, hub, host)` — FastAPI app, registers operations routes, WS `/states`/`/events`/`/frames`/`/video`, serves `/`, `/style.css`, `/app.js`, `/logo.svg`; MCP at `/mcp`; `SameOriginOnly` loopback middleware. WS `/video` reads from `controller.screen_capture` and streams binary frames (JSON header + JPEG). |
 | `clashroyale_noob_bot/api/events.py` | `EventHub` — pub/sub for status/config/logs/frames. |
 | `clashroyale_noob_bot/api/mcp.py` | `create_mcp(ops)` — exposes operations as MCP tools. |
 | `clashroyale_noob_bot/api/operations.py` | `operations(controller, latest_frame)` — list of `Operation(fn, method, path, read_only, responses)`; routes GET `/status`/`/mode`/`/vision/health`/`/config`/`/meta`/`/intelligence/*`/`/units/*`/`/cards/*`/`/state`/`/actions`/`/screenshot.jpg`; POST `/start`/`/battle`/`/teach`/`/observe`/`/deck/copy`/`/stop`/`/pause`/`/resume`/`/config/save`/`/intelligence/simulate`/`/play`/`/tap`/`/swipe`; PATCH `/config`. `vision_health()` returns `VlmClient().health()` (no key). |
@@ -120,13 +122,13 @@ the critical path.
 
 ### Data Flow & Logic Architecture
 
-1. **Per frame:** `Emulator`/`jpeg_screen` captures → `StateReader` detects screen, elixir, towers, units, spells → `Bot.step(state)` → `_handle_game_step()`:
+1. **Per frame:** `ScreenCapture` continuously pulls JPEG frames → `Bot.compute_state()` reads latest from shared `FrameSource` → `StateReader` detects screen, elixir, towers, units, spells → `Bot.step(state)` → `_handle_game_step()`:
    - `teach`: calls `on_teach_frame(state)`, returns (never taps).
    - `observe` with built-in policy: never plays card; external `POST /api/play` still served.
    - `battle`: `policy.choose(state)` → `IntelligencePolicy` (shadow/active) → `StrategyEngine.evaluate()` → `DecisionRecord` → narrated → play checked & made (or fallback to ScoringPolicy).
 2. **Economy ledger:** `BattleEconomy` tracks own elixir/spent/wasted/cycle and `OpponentRead` (exact elixir from observed plays + regen rules; `uncertainty_elixir` for unexplained events; `elixir_exact == elixir_high` when exact).
 3. **Opponent-response pricing:** `StrategyEngine.evaluate` prices top N raw-positive candidates via `predict_opponent_responses()` (bounded by opponent elixir upper bound + deck/cycle belief), subtracts weighted threat as `opponent_response_risk`; recorded in `DecisionRecord.opponent_responses` + explanation. Two-card/macro plans reuse adjusted first-card records (not re-priced).
-4. **API:** controller exposes snapshots → `operations()` routes → FastAPI `/api` → dashboard polls `/intelligence/decision` (2.5s), `/intelligence/economy` (1s), `/vision/health` (30s), WS `/states`/`/events`/`/frames`.
+4. **API:** controller exposes snapshots → `operations()` routes → FastAPI `/api` → dashboard polls `/intelligence/decision` (2.5s), `/intelligence/economy` (1s), `/vision/health` (30s), WS `/states`/`/events`/`/frames`/`/video`.
 5. **Copy Deck:** user opens Clash Royale deck screen → `POST /api/deck/copy` → `controller.copy_deck()` → `VlmClient` (if available) → `DeckScreenReader(vlm=…)` → `DeckReadResult` → `update_config({bot: {deck}})`. CV always falls back.
 6. **VLM:** mode-gated (`off` default); never in the real-time loop; credentials in env or untracked `config.secret.yaml`; `/api/config` never returns key; `/api/vision/health` returns masked key hint only.
 
@@ -177,6 +179,20 @@ the critical path.
 
 **Verification:** Full suite `833 passed`; ruff clean; `node --check` pass; `test_web_ui.py` 9 passed.
 
+**Phase 6 commit `ae0e4bc`:**
+- `clashroyale_noob_bot/capture/__init__.py` — **NEW**: `ScreenCapture` dedicated daemon thread continuously pulling JPEG frames from device JPEG server (adb forward `tcp:0` → `localabstract:jpeg_server`), bounded latest-frame buffer (size=1), auto-reconnect on disconnect, `latest()`/`get_latest()`; `Frame` dataclass (image, captured, seq, width, height, display_width, display_height).
+- `clashroyale_noob_bot/capture/frame_source.py` — **NEW**: `FrameSource` singleton wrapping `ScreenCapture`; `start()`/`stop()`/`get_latest()`/`subscribe(callback)`/`unsubscribe()`. Module-level `frame_source()` / `start_frame_source()` / `stop_frame_source()` / `latest_frame()` helpers. One shared JPEG server connection for dashboard + bot perception.
+- `clashroyale_noob_bot/bot/bot.py`: `compute_state()` reads from `frame_source.get_latest()` instead of `emulator.take_screenshot()` per frame; `Emulator` kept for ADB taps only. Constructor accepts `frame_source=None`.
+- `clashroyale_noob_bot/bot/controller.py`: creates `ScreenCapture` in `_run()`, shares it with `Emulator` (via `screen_capture=`) and `Bot` (via `frame_source=`); exposes `screen_capture` property for API.
+- `clashroyale_noob_bot/emulator.py`: `__init__` accepts optional `screen_capture`; `take_screenshot()` reads from shared capture instead of opening second device connection. Class attrs `COMMAND_TIMEOUT`, `FRAME_TIMEOUT`, `FIRST_FRAME_TIMEOUT`, `SCREEN_OFF_RETRY_DELAY`, `JPEG_RETRY_DELAY`.
+- `clashroyale_noob_bot/api/app.py`: new WS `/api/video` endpoint — binary stream per frame: [2-byte header len][JSON header {seq, capture_ts, mono_ts, width, height, jpeg_len}][JPEG bytes], reading from `controller.screen_capture`.
+- `clashroyale_noob_bot/web/app.js`: SCENE panel replaced `/frames` polling with `/api/video` WebSocket; shows connection status dot, FPS, and latency; `showVideoStatus()`, `syncVideo()`, `clearShot()`.
+- `clashroyale_noob_bot/web/index.html`: added `.video-status` indicator (dot + text) in shot panel.
+- `clashroyale_noob_bot/web/style.css`: `.video-status`, `.video-dot.connected/disconnected` styles.
+- Fix: `BotController.remove_config_listener()` made idempotent (was raising `ValueError` on double-remove).
+
+**Verification:** Full suite `833 passed`; ruff clean; `node --check` pass; `test_web_ui.py` 9 passed.
+
 ### Mid-Switch Audit Findings
 
 **No half-written, duplicated, or broken code found.** Every modified file was read top to bottom:
@@ -189,7 +205,7 @@ the critical path.
 - `operations.py`: `vision_health` operation + function complete (lines 584–599).
 - `client.py`/`config.py`/`merge.py`: complete, no half-written blocks.
 - `app.js`/`index.html`/`style.css`: VLM pill, mode buttons, Copy Deck, elixir panels, narration feed all wired; `node --check` passes; web UI tests pass.
-- Git status is clean (no uncommitted changes); last commit `0bc20a5` is HEAD.
+- Git status is clean (no uncommitted changes); last commit `ae0e4bc` (Phase 6) is HEAD.
 
 **One minor note:** `vision/client.py` `health()` calls `self.scene_reader(b"")` as a real probe when mode != off and configured — this may hit the NVIDIA content-screening 503 (known limitation, cached 60s, never raises, falls back gracefully). This is intentional and documented.
 
