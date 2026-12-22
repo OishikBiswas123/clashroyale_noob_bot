@@ -34,17 +34,17 @@ sources = [
      "source_type": "secondary_reference", "game_version": "December 2026", "license_or_terms": "Secondary reference."},
 ]
 
-def fact(value, unit=None, level=1, source="legacy_game_data_export", status="secondary_unverified", version=None, date=None, derivation=None):
+def fact(value: object, unit: str | None = None, level: int = 1, source: str = "legacy_game_data_export", status: str = "secondary_unverified", version: str | None = None, date: str | None = None, derivation: str | None = None) -> dict[str, object]:
     return {"value": value, "unit": unit, "level": level if value is not None else None,
             "level_invariant": False, "source_id": source if value is not None else None,
             "verified_on": date if value is not None else None,
             "game_version": version if value is not None else None,
             "status": status if value is not None else "unknown", "derivation": derivation}
 
-def unknown(unit=None):
+def unknown(unit: str | None = None) -> dict[str, object]:
     return fact(None, unit)
 
-def unit_record(unit_key, count):
+def unit_record(unit_key: str, count: int | None = None) -> dict[str, object]:
     u = legacy["units"].get(unit_key)
     c = count if count is not None else 1
     result = {"name": (u or {}).get("game_name", unit_key), "count": fact(c, "units/card"), "facts": {}}
@@ -83,8 +83,8 @@ catalog_meta = {
     "barbarian_king": ("Barbarian King", 7, "champion", 26000108),
 }
 
-evolutions = "mirror,ice_spirit,skeletons,bats,bomber,giant_snowball,wall_breakers,zap,archers,cannon,dart_goblin,firecracker,goblin_barrel,knight,princess,royal_ghost,skeleton_army,skeleton_barrel,baby_dragon,battle_ram,furnace,goblin_cage,goblin_drill,hunter,inferno_dragon,lumberjack,mortar,musketeer,tesla,valkyrie,archer_queen,barbarians,electro_dragon,executioner,giant,minion_horde,royal_hogs,witch,wizard,elite_barbarians,goblin_giant,royal_giant,electro_giant,mega_knight,pekka,royal_recruits".split(",")
-hero_forms = "barbarian_barrel,berserker,goblins,ice_golem,ice_wizard,knight,mega_minion,tombstone,dark_prince,electro_wizard,magic_archer,minipekka,musketeer,valkyrie,balloon,bowler,giant,wizard".split(",")
+evolutions = ["mirror", "ice_spirit", "skeletons", "bats", "bomber", "giant_snowball", "wall_breakers", "zap", "archers", "cannon", "dart_goblin", "firecracker", "goblin_barrel", "knight", "princess", "royal_ghost", "skeleton_army", "skeleton_barrel", "baby_dragon", "battle_ram", "furnace", "goblin_cage", "goblin_drill", "hunter", "inferno_dragon", "lumberjack", "mortar", "musketeer", "tesla", "valkyrie", "archer_queen", "barbarians", "electro_dragon", "executioner", "giant", "minion_horde", "royal_hogs", "witch", "wizard", "elite_barbarians", "goblin_giant", "royal_giant", "electro_giant", "mega_knight", "pekka", "royal_recruits"]
+hero_forms = ["barbarian_barrel", "berserker", "goblins", "ice_golem", "ice_wizard", "knight", "mega_minion", "tombstone", "dark_prince", "electro_wizard", "magic_archer", "minipekka", "musketeer", "valkyrie", "balloon", "bowler", "giant", "wizard"]
 
 cards = []
 for key, c in legacy["cards"].items():
@@ -217,4 +217,3 @@ out = {
     "cards": cards, "forms": forms, "tower_troops": tower_troops,
 }
 (DATA / "card_knowledge.json").write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print(f"Wrote {len(cards)} base cards, {len(tower_troops)} tower troops, {len(forms)} known variant records")

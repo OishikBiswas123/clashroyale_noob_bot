@@ -45,7 +45,7 @@ def balance_changes() -> list[dict[str, Any]]:
         return []
 
 
-def _numeric(value: Any) -> float | None:
+def _numeric(value: int | float | dict | None) -> float | None:
     if isinstance(value, (int, float)):
         return float(value)
     if isinstance(value, dict) and "per_hit" in value:

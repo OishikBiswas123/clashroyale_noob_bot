@@ -720,11 +720,11 @@ class DeckScreenReader:
             # stubs may return fewer.  Pad with no-match entries.
             if len(batch_matches) < len(slot_crops):
                 batch_matches = list(batch_matches) + [
-                    (None, 0.0, 0.0)
+                    (None, 0.0, 0.0, None)
                 ] * (len(slot_crops) - len(batch_matches))
 
             for batch_idx, slot_idx in enumerate(slot_indices):
-                card, similarity, margin = batch_matches[batch_idx]
+                card, similarity, margin, _art_name = batch_matches[batch_idx]
                 top_candidates: tuple[str, ...] = ()
 
                 # Get top-5 candidates for diagnostics.

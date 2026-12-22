@@ -269,6 +269,12 @@ def operations(
             raise ApiError(422, str(e)) from e
         return DeckCopyOut.model_validate(result)
 
+    def deck_sync_status() -> dict[str, Any]:
+        """Compare the configured deck with the last actual in-game deck
+        read from Copy Deck. Reports whether they match and lists any
+        mismatched slots."""
+        return controller.deck_sync_status
+
     def stop() -> StatusOut:
         """Stop the bot. It finishes its current step first, so the status
         is stopping for a moment before stopped."""
@@ -498,6 +504,12 @@ def operations(
                 409: {"description": "Bot isn't running."},
                 422: {"description": "Deck screen couldn't be read."},
             },
+        ),
+        Operation(
+            deck_sync_status,
+            "GET",
+            "/deck/sync-status",
+            read_only=True,
         ),
         Operation(stop, "POST", "/stop", responses=conflict),
         Operation(pause, "POST", "/pause", responses=conflict),

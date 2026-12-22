@@ -1,8 +1,8 @@
-"""Phase 6 Component 3: log-replay calibration harness tests."""
+"""Log-replay calibration harness tests with self-contained fixtures."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path  # noqa: TC003 -- Path is used at runtime with tmp_path fixture
 
 from clashroyale_noob_bot.intelligence.calibration import (
     CalibrationReport,
@@ -12,12 +12,24 @@ from clashroyale_noob_bot.intelligence.calibration import (
     replay_calibration,
 )
 
-LOG_PATH = Path(__file__).resolve().parents[1] / "debug" / "bot.log"
+
+def _write_log(tmp_path: Path, lines: list[str]) -> Path:
+    log_file = tmp_path / "bot.log"
+    log_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return log_file
 
 
-def test_parse_decision_log_reads_real_log_lines() -> None:
-    entries = parse_decision_log(LOG_PATH)
-    assert entries, "expected decision lines in debug/bot.log"
+GOOD_LINES = [
+    "2026-12-20 10:00:00.123 +05:30 | INFO | clashroyale_noob_bot.intelligence.policy:_play_decision:123 - Intelligence plays knight at (6, 10) with score +150.50 (defense-first)",
+    "2026-12-20 10:00:05.456 +05:30 | INFO | clashroyale_noob_bot.intelligence.policy:_play_decision:123 - Intelligence plays arrows at (8, 12) with score +80.00",
+    "2026-12-20 10:00:10.789 +05:30 | INFO | clashroyale_noob_bot.intelligence.policy:_play_decision:123 - Intelligence plays giant at (4, 14) with score +200.00",
+]
+
+
+def test_parse_decision_log_reads_real_log_lines(tmp_path: Path) -> None:
+    log_file = _write_log(tmp_path, GOOD_LINES)
+    entries = parse_decision_log(log_file)
+    assert entries, "expected decision lines in log"
     first = entries[0]
     assert isinstance(first, DecisionLogEntry)
     assert first.card_key
@@ -28,8 +40,9 @@ def test_parse_decision_log_reads_real_log_lines() -> None:
     assert first.line_number > 0
 
 
-def test_replay_calibration_produces_a_report() -> None:
-    report = replay_calibration(LOG_PATH)
+def test_replay_calibration_produces_a_report(tmp_path: Path) -> None:
+    log_file = _write_log(tmp_path, GOOD_LINES)
+    report = replay_calibration(log_file)
     assert isinstance(report, CalibrationReport)
     assert report.entries_parsed > 0
     assert report.battle_sessions >= 1
@@ -43,8 +56,9 @@ def test_calibration_settings_defaults() -> None:
     assert settings.require_defense_basis is False
 
 
-def test_report_round_trip() -> None:
-    report = replay_calibration(LOG_PATH)
+def test_report_round_trip(tmp_path: Path) -> None:
+    log_file = _write_log(tmp_path, GOOD_LINES)
+    report = replay_calibration(log_file)
     data = report.to_dict()
     assert data["entries_parsed"] == report.entries_parsed
     assert data["battle_sessions"] == report.battle_sessions

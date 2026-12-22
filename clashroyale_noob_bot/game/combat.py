@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import ceil, hypot
-from typing import Any
 
 from clashroyale_noob_bot.game import card_reference, game_data
 
@@ -83,7 +82,7 @@ def direct_damage_timeline(
     first_hit_delay: float = 0,
     shield_hp: float = 0,
     max_time: float = 60,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Resolve a single uninterrupted attack sequence, with overkill tracked."""
     if min(hp, shield_hp, first_hit_delay, max_time) < 0 or damage_per_hit <= 0 or interval <= 0:
         return {"status": "invalid_input", "hit_times": [], "damage": 0, "remaining_hp": hp, "remaining_shield": shield_hp}
@@ -208,7 +207,7 @@ def simulate_duel(
                         {s: hp[s] + shields[s] for s in units}, damage, hits, hit_times, notes)
 
 
-def candidate_combat_score(action: Any, state: Any) -> tuple[float, list[str]]:
+def candidate_combat_score(action: object, state: object) -> tuple[float, list[str]]:
     """A conservative combat tie-breaker for an affordable troop placement.
 
     It scores only combat that the current model can resolve from recognized

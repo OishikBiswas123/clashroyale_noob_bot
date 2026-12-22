@@ -72,9 +72,9 @@ def test_reads_eight_cards_with_the_matcher() -> None:
 
     def matcher(
         crops: Sequence[np.ndarray],
-    ) -> list[tuple[Card, float, float]]:
+    ) -> list[tuple[Card, float, float, str | None]]:
         seen.append(len(crops))
-        return [(card, 0.92, 0.10) for card in EIGHT]
+        return [(card, 0.92, 0.10, None) for card in EIGHT]
 
     result = DeckScreenReader(matcher=matcher).read(image)
     assert seen == [8]
@@ -98,9 +98,9 @@ def test_more_boxes_than_eight_selects_the_4x2_deck_grid() -> None:
 
     def matcher(
         crops: Sequence[np.ndarray],
-    ) -> list[tuple[Card, float, float]]:
+    ) -> list[tuple[Card, float, float, str | None]]:
         captured.append(list(crops))
-        return [(card, 0.9, 0.1) for card in EIGHT]
+        return [(card, 0.9, 0.1, None) for card in EIGHT]
 
     result = DeckScreenReader(matcher=matcher).read(extra)
     assert len(captured[0]) == 8
@@ -126,7 +126,7 @@ def test_duplicate_cards_are_rejected() -> None:
         Cards.WITCH,
     ]
     result = DeckScreenReader(
-        matcher=lambda crops: [(card, 0.9, 0.1) for card in duplicate]
+        matcher=lambda crops: [(card, 0.9, 0.1, None) for card in duplicate]
     ).read(image)
     # Duplicates are resolved: keep the higher-confidence one, mark the other
     # as unrecognized. 4 of 8 are recognized.
@@ -144,8 +144,8 @@ def test_duplicate_cards_are_rejected() -> None:
 
 def test_a_weak_match_is_rejected() -> None:
     image = _deck_image(ARTS)
-    results = [(card, 0.9, 0.1) for card in EIGHT]
-    results[3] = (Cards.KNIGHT, 0.2, 0.01)
+    results = [(card, 0.9, 0.1, None) for card in EIGHT]
+    results[3] = (Cards.KNIGHT, 0.2, 0.01, None)
     result = DeckScreenReader(matcher=lambda crops: results).read(image)
     # Weak match is marked unrecognized, the other 7 are kept.
     assert result.recognized == (0, 1, 2, 4, 5, 6, 7)
@@ -180,7 +180,7 @@ def test_vlm_invalid_answer_falls_back_to_cv() -> None:
     image = _deck_image(ARTS)
     result = DeckScreenReader(
         vlm=lambda screenshot: ["archers"] * 8,
-        matcher=lambda crops: [(card, 0.9, 0.1) for card in EIGHT],
+        matcher=lambda crops: [(card, 0.9, 0.1, None) for card in EIGHT],
     ).read(image)
     assert result.source == "cv"
     assert "Vision model unavailable" in result.note

@@ -27,6 +27,9 @@ from clashroyale_noob_bot.config import (
     IntelligenceMode,
     apply_changes,
 )
+from clashroyale_noob_bot.config import (
+    save_config as write_config,
+)
 from clashroyale_noob_bot.constants.device_screen import (
     DISPLAY_HEIGHT,
     DISPLAY_WIDTH,
@@ -84,6 +87,10 @@ class BotController:
         # Serialises concurrent config changes and the snapshot each new bot
         # takes.
         self._config_lock = threading.RLock()
+        # The last deck read from the device screen via Copy Deck. This is
+        # the "actual in-game deck" (B), distinct from the configured deck
+        # (A) in self.config.bot.deck. Used to detect deck mismatches.
+        self._last_deck_copy: list[str | None] | None = None
 
     @property
     def actions(self) -> Sequence[type[Action]]:
@@ -195,6 +202,15 @@ class BotController:
             reader = DeckScreenReader()
         result = reader.read(screenshot)
 
+        # Store the actual in-game deck (from screenshot) for sync detection.
+        # Recognized slots have the card name; unrecognized slots are None.
+        actual_deck: list[str | None] = [None] * DECK_SIZE
+        for index in result.recognized:
+            if index < DECK_SIZE and result.cards[index] is not None:
+                actual_deck[index] = result.cards[index].name
+        with self._config_lock:
+            self._last_deck_copy = actual_deck
+
         # Merge recognized cards into the current deck, leaving unrecognized
         # slots untouched.
         with self._config_lock:
@@ -204,6 +220,7 @@ class BotController:
             if index < len(deck):
                 deck[index] = result.cards[index].name
         self.update_config({"bot": {"deck": deck}})
+        write_config(self.config)
         recognized_count = len(result.recognized)
         return {
             "deck": deck,
@@ -212,6 +229,45 @@ class BotController:
             "note": result.note,
             "recognized": recognized_count,
             "total": DECK_SIZE,
+        }
+
+    @property
+    def deck_sync_status(self) -> dict[str, object]:
+        """Compare the configured deck with the last actual in-game deck
+        read from Copy Deck. Returns ``synced`` (bool), ``configured``
+        (the 8 configured card names), ``actual`` (the 8 actual card names,
+        with None for unrecognized slots), and ``mismatches`` (list of slot
+        indices where they differ)."""
+        with self._config_lock:
+            configured = list(self.config.bot.deck)
+            actual = list(self._last_deck_copy) if self._last_deck_copy else None
+
+        if actual is None:
+            return {
+                "synced": None,
+                "configured": configured,
+                "actual": None,
+                "mismatches": [],
+                "note": "No Copy Deck has been run yet; actual deck unknown.",
+            }
+
+        mismatches: list[int] = []
+        for i in range(DECK_SIZE):
+            cfg = configured[i]
+            act = actual[i]
+            if cfg != act:
+                mismatches.append(i)
+
+        return {
+            "synced": len(mismatches) == 0,
+            "configured": configured,
+            "actual": actual,
+            "mismatches": mismatches,
+            "note": (
+                "Deck matches the screen."
+                if not mismatches
+                else f"Deck mismatch at slots {[m + 1 for m in mismatches]}."
+            ),
         }
 
     @property

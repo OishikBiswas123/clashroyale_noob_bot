@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from functools import cache
 
 import numpy as np
+from loguru import logger
 from scipy.optimize import linear_sum_assignment
 
 from clashroyale_noob_bot.constants.paths import MODELS_DIR
@@ -45,7 +46,7 @@ def art_embeddings(path: str = EMBEDDINGS_PATH) -> dict[str, np.ndarray]:
 def _art_card(art: str) -> Card | None:
     """The card an art belongs to, or None for the blank slot and for arts
     that aren't playable cards (event and special arts)."""
-    base = art[:-4] if art.endswith("_ev1") else art
+    base = art.removesuffix("_ev1")
     try:
         return Cards.by_name(base)
     except KeyError:
@@ -99,12 +100,13 @@ def match_card_crops(
     *,
     embeddings_path: str = EMBEDDINGS_PATH,
     model_path: str = MODEL_PATH,
-) -> list[tuple[Card | None, float, float]]:
+) -> list[tuple[Card | None, float, float, str | None]]:
     """Best card for each card-face crop, independently: (card, similarity,
-    margin over the best other card). None means the blank/empty slot. Used
-    by the deck-screen reader, where the same card may be drawn more than
-    once in a row (a card and its evolution) and positions must match on
-    their own evidence, not as a permutation."""
+    margin over the best other card, art_name). None means the blank/empty
+    slot; art_name is None when no art matched closely enough. Used by the
+    deck-screen reader and by card-evolution detection: art_name ends with
+    ``_ev1`` when the crop matches an evolved card art.
+    """
     if not crops:
         return []
     cards, vectors, owners = all_card_art(embeddings_path)
@@ -114,17 +116,25 @@ def match_card_crops(
     # best art per card and for the blank slot (owner -1).
     art_sim = embedded @ vectors.T
     sims = np.full((len(crops), n_cards + 1), -np.inf)
+    # Track which art name won for each position (for evo detection).
+    all_art_names = list(art_embeddings(embeddings_path).keys())
+    art_names: list[str | None] = [None] * len(crops)
     for art, owner in enumerate(owners):
         column = n_cards if owner < 0 else int(owner)
+        better = art_sim[:, art] > sims[:, column]
         sims[:, column] = np.maximum(sims[:, column], art_sim[:, art])
-    results: list[tuple[Card | None, float, float]] = []
-    for row in sims:
+        # Record the art name for positions where this art is the new best.
+        for i in range(len(crops)):
+            if better[i]:
+                art_names[i] = all_art_names[art]
+    results: list[tuple[Card | None, float, float, str | None]] = []
+    for i, row in enumerate(sims):
         order = np.argsort(row)[::-1]
         best = int(order[0])
         best_sim = float(row[best])
         other = float(row[order[1]]) if len(order) > 1 else -1.0
         card = None if best == n_cards else cards[best]
-        results.append((card, best_sim, best_sim - other))
+        results.append((card, best_sim, best_sim - other, art_names[i]))
     return results
 
 
@@ -139,6 +149,10 @@ class CardDetector:
     The detector also remembers what it saw: a card stays in its position
     until it's played, and the card that replaces it is the one that was
     next. Call ``reset`` between battles.
+
+    Matches below :data:`MIN_SIMILARITY` or with margin below
+    :data:`MIN_MARGIN` are treated as unrecognized (None): the bot will not
+    play a card it cannot identify with confidence.
     """
 
     # The next card plus the four in hand.
@@ -149,6 +163,13 @@ class CardDetector:
     # 95% of positions, so this settles close calls while clear evidence of
     # another card still wins.
     MEMORY_BONUS = 0.1
+    # A card face must be at least this alike to its best-matching art
+    # (cosine similarity) to be considered recognized. Below this, the slot
+    # is treated as unrecognized and the bot will not play it.
+    MIN_SIMILARITY = 0.45
+    # The best match must beat the second-best match by at least this margin.
+    # Prevents guessing when two cards look alike.
+    MIN_MARGIN = 0.015
 
     def __init__(
         self,
@@ -174,10 +195,12 @@ class CardDetector:
             self._open_cards, self._open_vectors, self._open_owners
         )
         self._last: list[Card | None] | None = None
+        self._last_evo: list[bool] | None = None
 
     def reset(self) -> None:
         """Forget the last hand, for the start of a new battle."""
         self._last = None
+        self._last_evo = None
 
     def _deck_art(
         self, path: str, cards: Sequence[Card]
@@ -185,13 +208,22 @@ class CardDetector:
         """The vector of every art of the given cards (a card with an
         evolution has both arts, since an evolved card is drawn with the
         other), and the index in self.cards each belongs to. The blank
-        slot's art is stored once at the end of art_vectors."""
+        slot's art is stored once at the end of art_vectors.
+
+        Cards without an embedding (e.g. newly added cards whose art
+        vectors haven't been shipped yet) are skipped: they cannot be
+        matched by CV but won't crash the detector.
+        """
         vectors = art_embeddings(path)
         arts, owners = [], []
         for i, card in enumerate(cards):
             art = card.name
             if art not in vectors:
-                raise WikifiedError("005", f"No card embedding for {art}.")
+                logger.debug(
+                    "No card embedding for {card}; skipping in detector",
+                    card=card.name,
+                )
+                continue
             for name in (art, f"{art}_ev1"):
                 if name in vectors:
                     arts.append(vectors[name])
@@ -273,10 +305,30 @@ class CardDetector:
         # Every position holds a different card.
         _, idx = linear_sum_assignment(costs)
         n_cards = len(self._open_cards)
-        cards: list[Card | None] = [
-            None if int(i) == n_cards else self._open_cards[int(i)]
-            for i in idx
-        ]
+        # Per-position similarity/margin from the open-set matcher, used to
+        # reject low-confidence identifications.
+        matches = match_card_crops(crops)
+        cards: list[Card | None] = []
+        evo_status: list[bool] = []
+        for i, idx_val in enumerate(idx):
+            if int(idx_val) == n_cards:
+                cards.append(None)
+                evo_status.append(False)
+                continue
+            card = self._open_cards[int(idx_val)]
+            # Reject low-confidence matches: the bot will not play a card it
+            # cannot identify with confidence.
+            match_sim, match_margin = matches[i][1], matches[i][2]
+            if match_sim < self.MIN_SIMILARITY or match_margin < self.MIN_MARGIN:
+                cards.append(None)
+                evo_status.append(False)
+            else:
+                cards.append(card)
+                # Detect evolved form: the matched art name ends with _ev1.
+                art_name = matches[i][3]
+                evo_status.append(
+                    art_name is not None and art_name.endswith("_ev1")
+                )
         # A card the player can't afford is drawn in grey, and an empty slot
         # is never ready.
         ready = [
@@ -287,4 +339,10 @@ class CardDetector:
             if card is not None and self._is_coloured(image_crop)
         ]
         self._last = cards
+        self._last_evo = evo_status
         return cards, ready
+
+    def last_evo_status(self) -> list[bool]:
+        """Whether each hand slot's card was in evolved form on the last
+        frame read. Index 0 is the next card, indices 1-4 are the hand."""
+        return list(self._last_evo or [])
