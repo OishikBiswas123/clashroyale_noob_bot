@@ -81,9 +81,13 @@ class FakeCardDetector(FakePart):
     def __init__(self, cards: Sequence[Card]) -> None:
         super().__init__(result=(list(cards[:5]), [0, 1]))
         self.resets = 0
+        self._last_evo = [False, False, False, False]
 
     def reset(self) -> None:
         self.resets += 1
+
+    def last_evo_status(self) -> list[bool]:
+        return list(self._last_evo)
 
 
 class FakedReader(Protocol):

@@ -113,6 +113,8 @@ def test_fewer_than_eight_cards_fails_with_a_plain_reason() -> None:
     # We get a clear error about not being able to read any card faces.
     with pytest.raises(DeckReadError, match="Could not read any"):
         DeckScreenReader(matcher=lambda crops: []).read(image)
+
+
 def test_duplicate_cards_are_rejected() -> None:
     image = _deck_image(["archers", "cannon", "knight", "witch"] * 2)
     duplicate = [

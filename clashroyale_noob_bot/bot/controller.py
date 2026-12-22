@@ -3,6 +3,7 @@ drive the bot through this."""
 
 import contextlib
 import threading
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import TimeoutError as FutureTimeout
 from enum import StrEnum
@@ -87,10 +88,17 @@ class BotController:
         # Serialises concurrent config changes and the snapshot each new bot
         # takes.
         self._config_lock = threading.RLock()
+        # The deck the running bot is actually using (from its deep-copied
+        # config at start time). Distinct from self.config.bot.deck which
+        # may have changed since the bot started.
+        self._active_deck: list[str] | None = None
         # The last deck read from the device screen via Copy Deck. This is
         # the "actual in-game deck" (B), distinct from the configured deck
         # (A) in self.config.bot.deck. Used to detect deck mismatches.
         self._last_deck_copy: list[str | None] | None = None
+        # Timestamp of when _last_deck_copy was last updated. None if Copy
+        # Deck has never been run.
+        self._last_deck_copy_time: float | None = None
 
     @property
     def actions(self) -> Sequence[type[Action]]:
@@ -210,6 +218,7 @@ class BotController:
                 actual_deck[index] = result.cards[index].name
         with self._config_lock:
             self._last_deck_copy = actual_deck
+            self._last_deck_copy_time = time.time()
 
         # Merge recognized cards into the current deck, leaving unrecognized
         # slots untouched.
@@ -233,42 +242,124 @@ class BotController:
 
     @property
     def deck_sync_status(self) -> dict[str, object]:
-        """Compare the configured deck with the last actual in-game deck
-        read from Copy Deck. Returns ``synced`` (bool), ``configured``
-        (the 8 configured card names), ``actual`` (the 8 actual card names,
-        with None for unrecognized slots), and ``mismatches`` (list of slot
-        indices where they differ)."""
+        """Compare the configured deck with the last actual in-game deck.
+
+        Returns a dict with:
+
+        - ``status``: ``"MATCH"``, ``"MISMATCH"``, ``"UNKNOWN"``,
+          ``"NOT_CHECKED"`` or ``"STALE"``.
+        - ``configured``: the 8 configured card names.
+        - ``actual``: the last observed in-game deck (None if Copy Deck
+          has never been run).
+        - ``active``: the deck the running bot is actually using
+          (None if no bot is running).
+        - ``mismatches``: list of slot indices (1-based) where configured
+          differs from actual.
+        - ``unrecognized``: list of slot indices (1-based) where Copy Deck
+          could not identify a card.
+        - ``last_verified``: timestamp of the last Copy Deck, or None.
+        - ``note``: human-readable description.
+        """
         with self._config_lock:
             configured = list(self.config.bot.deck)
-            actual = list(self._last_deck_copy) if self._last_deck_copy else None
+            actual = (
+                list(self._last_deck_copy) if self._last_deck_copy else None
+            )
+            active = list(self._active_deck) if self._active_deck else None
+            last_verified = self._last_deck_copy_time
 
         if actual is None:
             return {
-                "synced": None,
+                "status": "NOT_CHECKED",
                 "configured": configured,
                 "actual": None,
+                "active": active,
                 "mismatches": [],
+                "unrecognized": [],
+                "last_verified": None,
                 "note": "No Copy Deck has been run yet; actual deck unknown.",
             }
 
         mismatches: list[int] = []
+        unrecognized: list[int] = []
         for i in range(DECK_SIZE):
             cfg = configured[i]
             act = actual[i]
-            if cfg != act:
-                mismatches.append(i)
+            if act is None:
+                unrecognized.append(i + 1)
+            elif cfg != act:
+                mismatches.append(i + 1)
+
+        # Determine staleness: if a bot is running, its deck was fixed at
+        # start time. If config changed since then, the running bot is stale.
+        stale = False
+        if self._bot is not None and active != configured:
+            stale = True
+
+        if stale:
+            status = "STALE"
+            note = (
+                f"Running bot uses deck from start time ({active}); "
+                f"configured deck ({configured}) differs. "
+                "Restart bot to sync."
+            )
+        elif mismatches:
+            status = "MISMATCH"
+            note = (
+                f"Configured deck differs from actual deck at slots "
+                f"{mismatches}."
+            )
+        elif unrecognized:
+            status = "UNKNOWN"
+            note = (
+                f"Deck matches on recognized slots, but "
+                f"{len(unrecognized)} slot(s) could not be identified: "
+                f"{unrecognized}."
+            )
+        else:
+            status = "MATCH"
+            note = "Configured deck matches the actual in-game deck."
 
         return {
-            "synced": len(mismatches) == 0,
+            "status": status,
             "configured": configured,
             "actual": actual,
+            "active": active,
             "mismatches": mismatches,
-            "note": (
-                "Deck matches the screen."
-                if not mismatches
-                else f"Deck mismatch at slots {[m + 1 for m in mismatches]}."
-            ),
+            "unrecognized": unrecognized,
+            "last_verified": last_verified,
+            "note": note,
         }
+
+    def sync_deck_with_config(self) -> dict[str, object]:
+        """If the running bot's deck differs from the configured deck,
+        pause the bot and report the mismatch so the user can restart with
+        the updated configuration.
+
+        Returns the deck_sync_status after attempting sync.
+        """
+        with self._config_lock:
+            bot = self._bot
+            active_deck = list(self._active_deck) if self._active_deck else None
+            configured = list(self.config.bot.deck)
+
+        if bot is None:
+            # No bot running; nothing to sync.
+            return self.deck_sync_status
+
+        if active_deck == configured:
+            return self.deck_sync_status
+
+        # Deck mismatch: pause the bot so it doesn't keep playing with the
+        # wrong deck. The user must restart to pick up changes.
+        bot.pause()
+
+        return self.deck_sync_status
+
+    def _set_active_deck(self, deck: list[str]) -> None:
+        """Record the deck the running bot is using. Called from _run()."""
+        with self._config_lock:
+            self._active_deck = list(deck)
 
     @property
     def is_external(self) -> bool:
@@ -659,6 +750,7 @@ class BotController:
             with self._lock:
                 self._bot = bot
                 stop_now = self._stop_requested
+            self._set_active_deck(config.bot.deck)
             if stop_now:
                 bot.stop()
             elif bot.is_paused:

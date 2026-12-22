@@ -126,6 +126,7 @@ From Python:
 
 ```python
 from clashroyale_noob_bot.intelligence.validation import validate_file
+
 reports = validate_file("my_validation.json")
 for report in reports:
     print(report.name, report.passed, len(report.failures))

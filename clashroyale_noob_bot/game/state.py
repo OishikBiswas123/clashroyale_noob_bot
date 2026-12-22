@@ -32,3 +32,6 @@ class State:
     # Spell casts seen on this frame only (not cumulative): the economy
     # debits each one once.
     events: list[SpellCast] = field(default_factory=list)
+    # Whether each hand card (cards[1:5]) is in evolved form. Index i
+    # corresponds to cards[i + 1]. None/False means not evolved or unknown.
+    evo_active: list[bool] = field(default_factory=list)

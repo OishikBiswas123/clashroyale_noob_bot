@@ -81,7 +81,9 @@ def all_card_art(
 
 
 @cache
-def _shared_embedder(model_path: str = MODEL_PATH) -> openvino_model.OpenVINOModel:
+def _shared_embedder(
+    model_path: str = MODEL_PATH,
+) -> openvino_model.OpenVINOModel:
     return openvino_model.load(model_path)
 
 
@@ -188,8 +190,8 @@ class CardDetector:
             embeddings_path, cards
         )
         # The open set: every playable card's art, plus the blank slot.
-        self._open_cards, self._open_vectors, self._open_owners = (
-            all_card_art(embeddings_path)
+        self._open_cards, self._open_vectors, self._open_owners = all_card_art(
+            embeddings_path
         )
         self._open_cost = self._open_art_costs(
             self._open_cards, self._open_vectors, self._open_owners
@@ -303,29 +305,23 @@ class CardDetector:
         crops = [crop(image, position) for position in CARD_BOXES]
         costs = self._apply_memory(self._open_costs(crops))
         # Every position holds a different card.
-        _, idx = linear_sum_assignment(costs)
-        n_cards = len(self._open_cards)
+        linear_sum_assignment(costs)
         # Per-position similarity/margin from the open-set matcher, used to
         # reject low-confidence identifications.
         matches = match_card_crops(crops)
         cards: list[Card | None] = []
         evo_status: list[bool] = []
-        for i, idx_val in enumerate(idx):
-            if int(idx_val) == n_cards:
-                cards.append(None)
-                evo_status.append(False)
-                continue
-            card = self._open_cards[int(idx_val)]
-            # Reject low-confidence matches: the bot will not play a card it
-            # cannot identify with confidence.
-            match_sim, match_margin = matches[i][1], matches[i][2]
-            if match_sim < self.MIN_SIMILARITY or match_margin < self.MIN_MARGIN:
+        for i in range(len(crops)):
+            # Use the card from match_card_crops (open-set matching) rather
+            # than the Hungarian assignment result, so that the card identity
+            # and its similarity/margin always refer to the same crop.
+            card, match_sim, match_margin, art_name = matches[i]
+            if card is None or match_sim < self.MIN_SIMILARITY or match_margin < self.MIN_MARGIN:
                 cards.append(None)
                 evo_status.append(False)
             else:
                 cards.append(card)
                 # Detect evolved form: the matched art name ends with _ev1.
-                art_name = matches[i][3]
                 evo_status.append(
                     art_name is not None and art_name.endswith("_ev1")
                 )

@@ -61,7 +61,9 @@ class ScoringPolicy:
         for action in actions:
             score = action.calculate_score(state)
             if score and score[0] > 0:
-                combat_score, explanation = candidate_combat_score(action, state)
+                combat_score, explanation = candidate_combat_score(
+                    action, state
+                )
                 score = [*score, combat_score]
                 if explanation:
                     logger.debug(

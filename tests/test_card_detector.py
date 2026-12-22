@@ -60,7 +60,9 @@ def test_every_card_has_an_embedding() -> None:
     # Cards without embeddings are skipped by CardDetector._deck_art(),
     # so they must not raise. Verify by constructing a detector with
     # just those cards.
-    missing_cards = [Cards.by_name(name) for name in missing if name != EMPTY_ART]
+    missing_cards = [
+        Cards.by_name(name) for name in missing if name != EMPTY_ART
+    ]
     if missing_cards:
         # Should not raise: missing embeddings are skipped, not fatal.
         CardDetector(missing_cards)

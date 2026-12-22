@@ -69,8 +69,9 @@ class DeckReadResult:
     recognized: tuple[int, ...] = ()
     # Per-slot diagnostic info: list of (slot_index, card_name_or_None,
     # similarity, margin, top_candidates) for each slot.
-    diagnostics: tuple[tuple[int, str | None, float, float, tuple[str, ...]], ...] = (
-    )
+    diagnostics: tuple[
+        tuple[int, str | None, float, float, tuple[str, ...]], ...
+    ] = ()
 
 
 def _resolve_card(name: str) -> Card | None:
@@ -123,26 +124,41 @@ def _validate_names(names: Sequence[str]) -> list[Card]:
 # squarer (level banners / evo frames change the contour), and they frequently
 # touch each other in a horizontal strip.  These ranges are wide enough to
 # catch real deck-screen card faces while still rejecting obvious junk.
-_MIN_CARD_WIDTH_FRAC = 0.05   # card must be at least  5% of screen width
-_MAX_CARD_WIDTH_FRAC = 0.55   # card must be at most  55% of screen width
+_MIN_CARD_WIDTH_FRAC = 0.05  # card must be at least  5% of screen width
+_MAX_CARD_WIDTH_FRAC = 0.55  # card must be at most  55% of screen width
 _MIN_CARD_HEIGHT_FRAC = 0.06  # card must be at least  6% of screen height
 _MAX_CARD_HEIGHT_FRAC = 0.45  # card must be at most  45% of screen height
-_MIN_CARD_ASPECT = 0.50       # squarer than battle-hand cards (0.803)
-_MAX_CARD_ASPECT = 1.35       # wider than battle-hand cards (evo frames)
-_MIN_CARD_AREA_FRAC = 0.003   # tiny slivers are not cards
-_MAX_CARD_AREA_FRAC = 0.18    # huge blobs are not cards
+_MIN_CARD_ASPECT = 0.50  # squarer than battle-hand cards (0.803)
+_MAX_CARD_ASPECT = 1.35  # wider than battle-hand cards (evo frames)
+_MIN_CARD_AREA_FRAC = 0.003  # tiny slivers are not cards
+_MAX_CARD_AREA_FRAC = 0.18  # huge blobs are not cards
 
 # When a merged contour is split, try these card aspect ratios.  Deck-screen
 # cards can be squarer than battle-hand cards because level banners and evo
 # frames add height without adding width.
-_SPLIT_ASPECTS = (0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15, 1.20)
+_SPLIT_ASPECTS = (
+    0.70,
+    0.75,
+    0.80,
+    0.85,
+    0.90,
+    0.95,
+    1.00,
+    1.05,
+    1.10,
+    1.15,
+    1.20,
+)
 
 
 def _box_dims_pass(w: int, h: int, width: int, height: int) -> bool:
     """Check if a box of given dimensions could be a card face."""
     if w < width * _MIN_CARD_WIDTH_FRAC or w > width * _MAX_CARD_WIDTH_FRAC:
         return False
-    if h < height * _MIN_CARD_HEIGHT_FRAC or h > height * _MAX_CARD_HEIGHT_FRAC:
+    if (
+        h < height * _MIN_CARD_HEIGHT_FRAC
+        or h > height * _MAX_CARD_HEIGHT_FRAC
+    ):
         return False
     if h == 0:
         return False
@@ -163,7 +179,10 @@ def _box_score(
     x, y, w, h = cv2.boundingRect(contour)
     if w < width * _MIN_CARD_WIDTH_FRAC or w > width * _MAX_CARD_WIDTH_FRAC:
         return None
-    if h < height * _MIN_CARD_HEIGHT_FRAC or h > height * _MAX_CARD_HEIGHT_FRAC:
+    if (
+        h < height * _MIN_CARD_HEIGHT_FRAC
+        or h > height * _MAX_CARD_HEIGHT_FRAC
+    ):
         return None
     aspect = w / h
     if not _MIN_CARD_ASPECT <= aspect <= _MAX_CARD_ASPECT:
@@ -214,9 +233,7 @@ def _split_merged_contour(
         all_pass = True
         for i in range(n_cards):
             s_left = left + i * slice_w
-            s_right = (
-                left + (i + 1) * slice_w if i < n_cards - 1 else right
-            )
+            s_right = left + (i + 1) * slice_w if i < n_cards - 1 else right
             s_w = s_right - s_left
             if not _box_dims_pass(s_w, box_h, width, height):
                 all_pass = False
@@ -266,7 +283,9 @@ def _card_rows_from_brightness(
             band_start = y
         elif norm[y] <= threshold and in_band:
             in_band = False
-            if y - band_start > height * 0.05:  # band tall enough to be a card row
+            if (
+                y - band_start > height * 0.05
+            ):  # band tall enough to be a card row
                 bands.append((band_start, y))
     if in_band and height - band_start > height * 0.05:
         bands.append((band_start, height))
@@ -333,9 +352,7 @@ def _grid_fallback_boxes(
                 boxes.append((c_left, top, c_right, bottom))
 
     # Deduplicate overlapping boxes (same card found from multiple bands).
-    boxes.sort(
-        key=lambda b: -(b[2] - b[0]) * (b[3] - b[1])
-    )
+    boxes.sort(key=lambda b: -(b[2] - b[0]) * (b[3] - b[1]))
     kept: list[tuple[int, int, int, int]] = []
     for box in boxes:
         left, top, right, bottom = box
@@ -354,9 +371,7 @@ def _grid_fallback_boxes(
             kept.append(box)
 
     kept.sort(key=lambda box: (box[1], box[0]))
-    logger.debug(
-        "Deck screen: grid fallback found {n} boxes", n=len(kept)
-    )
+    logger.debug("Deck screen: grid fallback found {n} boxes", n=len(kept))
     return kept
 
 
@@ -399,9 +414,7 @@ def _group_boxes_into_slots(
         row.sort(key=lambda b: b[0])
     rows.sort(key=lambda r: r[0][1])
 
-    logger.debug(
-        "Deck screen: detected {n} rows of card boxes", n=len(rows)
-    )
+    logger.debug("Deck screen: detected {n} rows of card boxes", n=len(rows))
     for ri, row in enumerate(rows):
         logger.debug(
             "  Row {ri}: {n} boxes at {boxes}",
@@ -414,7 +427,9 @@ def _group_boxes_into_slots(
     slots: list[tuple[int, int, int, int] | None] = [None] * DECK_SIZE
     for row_idx, row in enumerate(rows[:2]):  # Only consider top 2 rows
         start_slot = row_idx * 4
-        for col_idx, box in enumerate(row[:4]):  # Only consider first 4 per row
+        for col_idx, box in enumerate(
+            row[:4]
+        ):  # Only consider first 4 per row
             slot_idx = start_slot + col_idx
             if slot_idx < DECK_SIZE:
                 slots[slot_idx] = box
@@ -433,9 +448,7 @@ def _find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     contours, _ = cv2.findContours(
         closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
-    logger.debug(
-        "Deck screen: {n} raw contours found", n=len(contours)
-    )
+    logger.debug("Deck screen: {n} raw contours found", n=len(contours))
 
     candidates: list[tuple[tuple[int, int, int, int], float]] = []
     rejected: dict[str, int] = {}
@@ -456,9 +469,7 @@ def _find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     if rejected:
         logger.debug(
             "Deck screen: contours rejected — {reasons}",
-            reasons=", ".join(
-                f"{k}={v}" for k, v in sorted(rejected.items())
-            ),
+            reasons=", ".join(f"{k}={v}" for k, v in sorted(rejected.items())),
         )
     logger.debug(
         "Deck screen: {n} candidate card boxes after splitting",
@@ -699,9 +710,7 @@ class DeckScreenReader:
         slot_indices: list[int] = []
         for slot_idx, box in enumerate(slots):
             if box is None:
-                diagnostics_list.append(
-                    (slot_idx, None, 0.0, 0.0, ())
-                )
+                diagnostics_list.append((slot_idx, None, 0.0, 0.0, ()))
                 continue
             _left, _top, _right, _bottom = box
             # Trim artwork before matching.
@@ -743,8 +752,7 @@ class DeckScreenReader:
                     sim_row = sims[0]
                     top_indices = np.argsort(sim_row)[::-1][:_TOP_CANDIDATES]
                     top_candidates = tuple(
-                        f"{names[i]}:{sim_row[i]:.3f}"
-                        for i in top_indices
+                        f"{names[i]}:{sim_row[i]:.3f}" for i in top_indices
                     )
                 except Exception:
                     pass
@@ -850,9 +858,7 @@ def _save_debug_crops(
     image: np.ndarray,
     slots: list[tuple[int, int, int, int] | None],
     cards: list[Card | None],
-    diagnostics: list[
-        tuple[int, str | None, float, float, tuple[str, ...]]
-    ],
+    diagnostics: list[tuple[int, str | None, float, float, tuple[str, ...]]],
 ) -> None:
     """Save diagnostic images for each Copy Deck attempt.
 

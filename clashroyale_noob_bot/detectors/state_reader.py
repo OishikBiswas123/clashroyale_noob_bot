@@ -92,6 +92,7 @@ class StateReader:
                 return self._state_outside_battle(screen, buttons)
 
             cards, ready = self.card_detector.run(image)
+            evo_status = self.card_detector.last_evo_status()
             # Before the units: a standing tower keeps them off its tiles.
             towers = self.tower_hp_reader.run(image)
             allies, enemies = self.unit_tracker.update(
@@ -143,6 +144,7 @@ class StateReader:
             screen=screen,
             opponent_cards=list(self.opponent_deck.cards),
             events=events,
+            evo_status=evo_status,
         )
 
     def _state_outside_battle(

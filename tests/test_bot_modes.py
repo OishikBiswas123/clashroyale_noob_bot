@@ -259,7 +259,10 @@ def test_copy_deck_updates_the_deck(
         DeckScreenReader,
         "read",
         lambda self, image: DeckReadResult(
-            cards=eight, source="cv", confidence=0.88, note="Read 8 cards.",
+            cards=eight,
+            source="cv",
+            confidence=0.88,
+            note="Read 8 cards.",
             recognized=tuple(range(8)),
         ),
     )

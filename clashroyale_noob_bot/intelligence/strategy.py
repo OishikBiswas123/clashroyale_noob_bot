@@ -1005,6 +1005,7 @@ class CandidateRecord:
     limitations: tuple[str, ...] = ()
     explanation: tuple[str, ...] = ()
     placement_reason: str = ""
+    is_evolution: bool = False
 
     @property
     def is_no_op(self) -> bool:
@@ -1019,6 +1020,7 @@ class CandidateRecord:
             "tile_x": self.tile_x,
             "tile_y": self.tile_y,
             "placement_reason": self.placement_reason,
+            "is_evolution": self.is_evolution,
             "cost": self.cost,
             "score": round(self.score, 4),
             "terms": {
@@ -3614,18 +3616,40 @@ class StrategyEngine:
         affordable = plays.affordable_hand(state)
         for hand_index, card in affordable:
             cost = float(_card_min_cost(card))
-            try:
-                info = catalog.card(card.name)
-            except CatalogError as error:
-                limitations_list.append(
-                    f"Card {card.name!r} is not in the catalog ({error}); "
-                    "no candidate was simulated for it."
-                )
-                continue
+            # Determine if this card is in evolved form on this frame.
+            is_evo = (
+                state.evo_active is not None
+                and hand_index < len(state.evo_active)
+                and state.evo_active[hand_index]
+            )
+            # Resolve card info: try evolved form first, then base card.
+            info = None
+            evo_info = None
+            if is_evo:
+                try:
+                    evo_info = catalog.card(f"{card.name}_ev1")
+                except CatalogError:
+                    evo_info = None
+            if evo_info is not None:
+                info = evo_info
+            else:
+                try:
+                    info = catalog.card(card.name)
+                except CatalogError as error:
+                    limitations_list.append(
+                        f"Card {card.name!r} is not in the catalog ({error}); "
+                        "no candidate was simulated for it."
+                    )
+                    continue
             card_limitations = _card_limitations(card, info)
             for reason in card_limitations:
                 if reason not in limitations_list:
                     limitations_list.append(reason)
+            # If the card is evolved but we don't have dedicated evolved stats,
+            # apply a small elixir discount to reflect the evolved card's power.
+            evo_bonus = 0.0
+            if is_evo and info.card_type != "spell":
+                evo_bonus = 0.15  # ~15% score bonus for evolved cards
             legal = {(int(x), int(y)) for x, y in plays.tiles_for(card, state)}
             tentative_placements = candidate_placements(
                 target_anywhere=card.target_anywhere,
@@ -3692,7 +3716,7 @@ class StrategyEngine:
                     for key in outcome
                 }
                 terms = score_terms(delta, cost=cost, weights=endgame_weights)
-                score = sum(terms.values())
+                score = sum(terms.values()) + evo_bonus
                 candidate_limitations = tuple(
                     dict.fromkeys(
                         (*card_limitations, *result.incomplete_reasons)
@@ -3729,6 +3753,7 @@ class StrategyEngine:
                     limitations=candidate_limitations,
                     explanation=(),
                     placement_reason=placement.reason,
+                    is_evolution=is_evo,
                 )
                 record_with_explanation = CandidateRecord(
                     **{
