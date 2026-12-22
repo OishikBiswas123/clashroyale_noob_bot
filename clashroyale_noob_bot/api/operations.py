@@ -21,8 +21,10 @@ from pydantic import BaseModel, ValidationError
 from clashroyale_noob_bot.api.schemas import (
     ActionsOut,
     CardStatsOut,
+    DeckCopyOut,
     IntelligenceDecisionOut,
     MetaOut,
+    ModeOut,
     PlayIn,
     PlayOut,
     RejectionOut,
@@ -216,10 +218,56 @@ def operations(
         return StatusOut(status=controller.status)
 
     def start() -> StatusOut:
-        """Start the bot. It connects to the device, then plays battles
-        until stopped: with its built-in policy, or with what clients send
-        to play when bot.policy is external. Fails if it isn't stopped."""
-        return changed_or_conflict(controller.start(), "start")
+        """Start the bot in observe mode. It connects to the device, shows
+        the scene and reads the game state, but does not tap cards and does
+        not start a match. Use POST /battle to let it play, or POST /teach
+        to have it record your own play. External clients (bot.policy
+        external) can still POST /play. Fails if it isn't stopped."""
+        return changed_or_conflict(controller.start("observe"), "start")
+
+    def get_mode() -> ModeOut:
+        """The bot's status and mode: observe (watch only), battle (play
+        cards and start matches when auto_start_game is on) or teach (record
+        the user's play, never tap)."""
+        return ModeOut(status=controller.status, mode=controller.active_mode)
+
+    def _switch_mode(mode: str) -> ModeOut:
+        if not controller.set_mode(mode):  # type: ignore[arg-type]
+            raise ApiError(
+                409,
+                f"Can't switch to {mode} while the bot is {controller.status}.",
+            )
+        return ModeOut(status=controller.status, mode=controller.active_mode)
+
+    def start_battling() -> ModeOut:
+        """Let the running bot play: the policy picks and taps cards, and
+        auto_start_game may tap into a match. 409 if the bot isn't running."""
+        return _switch_mode("battle")
+
+    def start_teach() -> ModeOut:
+        """Teach mode: the bot never taps; it watches and records the user's
+        own plays for learning. 409 if the bot isn't running."""
+        return _switch_mode("teach")
+
+    def observe() -> ModeOut:
+        """Back to observe mode: watch and read state only, no taps.
+        409 if the bot isn't running."""
+        return _switch_mode("observe")
+
+    def copy_deck() -> DeckCopyOut:
+        """Read the eight deck cards from a fresh device screenshot (open the
+        deck screen in Clash Royale first) and save them into bot.deck. 409
+        if the bot isn't running; 422 if the screen can't be read as a deck
+        (the old deck is kept and the message says why)."""
+        from clashroyale_noob_bot.detectors.deck_screen import DeckReadError
+
+        try:
+            result = controller.copy_deck()
+        except PlayRejected as e:
+            raise ApiError(409, e.message, reason=e.reason) from e
+        except DeckReadError as e:
+            raise ApiError(422, str(e)) from e
+        return DeckCopyOut.model_validate(result)
 
     def stop() -> StatusOut:
         """Stop the bot. It finishes its current step first, so the status
@@ -437,7 +485,20 @@ def operations(
     rejection = {409: {"model": RejectionOut, "description": "Not played."}}
     return [
         Operation(get_status, "GET", "/status", read_only=True),
+        Operation(get_mode, "GET", "/mode", read_only=True),
         Operation(start, "POST", "/start", responses=conflict),
+        Operation(start_battling, "POST", "/battle", responses=conflict),
+        Operation(start_teach, "POST", "/teach", responses=conflict),
+        Operation(observe, "POST", "/observe", responses=conflict),
+        Operation(
+            copy_deck,
+            "POST",
+            "/deck/copy",
+            responses={
+                409: {"description": "Bot isn't running."},
+                422: {"description": "Deck screen couldn't be read."},
+            },
+        ),
         Operation(stop, "POST", "/stop", responses=conflict),
         Operation(pause, "POST", "/pause", responses=conflict),
         Operation(resume, "POST", "/resume", responses=conflict),

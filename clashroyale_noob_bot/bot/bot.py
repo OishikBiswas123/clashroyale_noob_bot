@@ -37,6 +37,15 @@ from clashroyale_noob_bot.game import ScreenName, Screens, game_data
 from clashroyale_noob_bot.game.cards import Card
 from clashroyale_noob_bot.game.state import State
 
+# What the bot is allowed to do while it runs:
+# - observe: watch, read state and show the scene; never tap the game.
+#   Copy Deck works here. External client plays (POST /api/play) are still
+#   served when bot.policy is external, since a client explicitly asked.
+# - battle: play cards with the policy, and (when auto_start_game is on)
+#   tap through the lobby and end-of-game screens.
+# - teach: never tap; record the user's own plays so the bot can learn.
+BotMode = Literal["observe", "battle", "teach"]
+
 # Screens the bot just waits through.
 WAITING_SCREENS = {ScreenName.UNKNOWN}
 # Button name to tap for each menu screen, when detected by ButtonDetector.
@@ -175,6 +184,7 @@ class Bot:
         device: Device | None = None,
         state_reader: StateSource | None = None,
         visualizer: FrameViewer | None = None,
+        mode: BotMode = "battle",
     ) -> None:
         """Without ``device``, ``state_reader`` or ``visualizer``, the bot makes
         its own from ``config``. Either way it owns them, and closes the
@@ -183,7 +193,16 @@ class Bot:
         Without ``policy``, ``config.bot.policy`` decides: the built-in
         ScoringPolicy, or none (external), so the bot plays what's sent to
         ``requests``. ``on_observation`` is called with every frame read.
+        ``mode`` defaults to ``battle`` so direct Bot construction keeps
+        playing; the dashboard starts bots in ``observe`` mode through the
+        controller instead.
         """
+        if mode not in ("observe", "battle", "teach"):
+            raise ValueError(f"Unknown bot mode: {mode!r}")
+        self._mode: BotMode = mode
+        # Optional hook called with every in-battle frame while in teach
+        # mode (set by the controller when Teach Mode is active).
+        self.on_teach_frame: Callable[[State], None] | None = None
         self.actions = actions
         self.auto_start = config.bot.auto_start_game
         self._end_of_game_clicked_at: float | None = None
@@ -195,8 +214,8 @@ class Bot:
         cards = [action.CARD for action in actions]
         if policy is None and config.bot.policy == "builtin":
             fallback = ScoringPolicy(actions)
-            mode = config.intelligence.mode
-            if mode in ("shadow", "active"):
+            intelligence_mode = config.intelligence.mode
+            if intelligence_mode in ("shadow", "active"):
                 # Imported lazily so the intelligence package can use the
                 # bot's play rules without a circular package import.
                 from clashroyale_noob_bot.intelligence.policy import (
@@ -204,7 +223,7 @@ class Bot:
                 )
 
                 policy = IntelligencePolicy.from_config(
-                    config, fallback=fallback, mode=mode
+                    config, fallback=fallback, mode=intelligence_mode
                 )
             else:
                 policy = fallback
@@ -251,6 +270,19 @@ class Bot:
         except BaseException:
             self.emulator.close()
             raise
+
+    @property
+    def mode(self) -> BotMode:
+        """What the bot is allowed to do: observe, battle or teach."""
+        return self._mode
+
+    @mode.setter
+    def mode(self, value: BotMode) -> None:
+        if value not in ("observe", "battle", "teach"):
+            raise ValueError(f"Unknown bot mode: {value!r}")
+        if value != self._mode:
+            logger.info(f"Bot mode is now {value}")
+            self._mode = value
 
     def _log_and_wait(self, prefix: str, delay: float) -> None:
         suffix = ""
@@ -356,6 +388,9 @@ class Bot:
                 "deck_known_count": 0,
                 "deck_complete": False,
                 "cards_seen": [],
+                "elixir_exact": None,
+                "uncertainty_elixir": 0.0,
+                "last_event_lag_ms": 0.0,
                 "elixir_low": None,
                 "elixir_high": None,
                 "waste_low": None,
@@ -442,6 +477,8 @@ class Bot:
         control (e.g. a popup close button or the Battle nav tab), tap it."""
         if not self.auto_start or not state.buttons:
             return False
+        if self.mode != "battle":
+            return False
         by_name = {b.name: b for b in state.buttons}
         for name in _RECOVERY_BUTTONS:
             button = by_name.get(name)
@@ -476,6 +513,14 @@ class Bot:
         if new_screen in WAITING_SCREENS:
             if self._try_recover_unknown(state):
                 return state
+            self._log_and_wait(
+                f"Waiting on the {new_screen} screen", SCREEN_POLL_DELAY
+            )
+            return state
+
+        # Observing (and teaching) never taps menus: the bot just watches
+        # and reports what screen it sees until a battle is on screen.
+        if self.mode != "battle" and new_screen != ScreenName.IN_GAME:
             self._log_and_wait(
                 f"Waiting on the {new_screen} screen", SCREEN_POLL_DELAY
             )
@@ -591,8 +636,19 @@ class Bot:
         # the next tick (MAX_FPS a second), so it plays as soon as a card
         # is affordable or worth playing, and as soon as the last card it
         # played has landed.
+        if self.mode == "teach":
+            # Teach mode never taps: record the frame so the user's own
+            # plays can be inferred and learned from.
+            if self.on_teach_frame is not None:
+                self.on_teach_frame(state)
+            return
         if self.policy is None:
+            # External client: an explicit POST /api/play is honoured in
+            # observe mode too; it is the client itself asking.
             self._serve_request(state)
+            return
+        if self.mode != "battle":
+            # Observing with the built-in policy: never play a card.
             return
         if self._waiting_for_play(state):
             return

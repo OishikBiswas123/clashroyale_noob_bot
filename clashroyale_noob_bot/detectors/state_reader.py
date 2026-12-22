@@ -8,11 +8,12 @@ from clashroyale_noob_bot.detectors.card_detector import CardDetector
 from clashroyale_noob_bot.detectors.elixir_reader import ElixirReader
 from clashroyale_noob_bot.detectors.opponent_deck import OpponentDeck
 from clashroyale_noob_bot.detectors.screen_detector import ScreenDetector
+from clashroyale_noob_bot.detectors.spell_detector import SpellDetector
 from clashroyale_noob_bot.detectors.timer_reader import TimerReader
 from clashroyale_noob_bot.detectors.tower_hp_reader import TowerHPReader
 from clashroyale_noob_bot.detectors.unit_detector import UnitDetector
 from clashroyale_noob_bot.detectors.unit_tracker import UnitTracker
-from clashroyale_noob_bot.game import ScreenName, State
+from clashroyale_noob_bot.game import ScreenName, State, game_data
 from clashroyale_noob_bot.game.cards import DECK_SIZE, Card
 from clashroyale_noob_bot.game.screens import ButtonDetection
 from clashroyale_noob_bot.install import ensure_models
@@ -46,6 +47,7 @@ class StateReader:
             unit for card in self.cards for unit in card.units
         )
         self.opponent_deck = OpponentDeck()
+        self.spell_detector = SpellDetector()
         self.screen_detector = ScreenDetector()
         self.tower_hp_reader = TowerHPReader()
         self.timer_reader = TimerReader()
@@ -58,6 +60,7 @@ class StateReader:
             self.card_detector,
             self.unit_tracker,
             self.opponent_deck,
+            self.spell_detector,
         ]
 
     def run(self, image: np.ndarray) -> State | None:
@@ -111,6 +114,21 @@ class StateReader:
                 if cached_timer is not None
                 else self.timer_reader.run(image)
             )
+            events = []
+            if image is not None:
+                elapsed = game_data.seconds_since_start(timer)
+                events = self.spell_detector.observe(
+                    image,
+                    towers=towers,
+                    allies=allies,
+                    enemies=enemies,
+                    elapsed=elapsed,
+                )
+            # A detected enemy spell names one of their cards: its slots
+            # fill in on the opponent deck just like a unit's card.
+            for event in events:
+                if event.side == "enemy" and event.card:
+                    self.opponent_deck.saw_card(event.card)
         except Exception:
             logger.exception("Detection failed, skipping this screenshot.")
             return None
@@ -124,6 +142,7 @@ class StateReader:
             ready=ready,
             screen=screen,
             opponent_cards=list(self.opponent_deck.cards),
+            events=events,
         )
 
     def _state_outside_battle(

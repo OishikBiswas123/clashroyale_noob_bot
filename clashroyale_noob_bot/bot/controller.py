@@ -13,7 +13,7 @@ from loguru import logger
 
 from clashroyale_noob_bot.actions import actions_for_deck
 from clashroyale_noob_bot.actions.generic.action import Action
-from clashroyale_noob_bot.bot.bot import Bot, Observation
+from clashroyale_noob_bot.bot.bot import Bot, BotMode, Observation
 from clashroyale_noob_bot.bot.plays import (
     Play,
     PlayRejected,
@@ -62,6 +62,9 @@ class BotController:
         self._actions = actions
         self.policy = policy
         self._bot: Bot | None = None
+        # What the running bot (or the next one) is allowed to do. The
+        # dashboard starts in observe: watch, read state, never tap.
+        self._mode: BotMode = "observe"
         self._thread: threading.Thread | None = None
         self._stop_requested = False
         # Guards _bot, _thread and _stop_requested, which the bot's thread
@@ -123,6 +126,56 @@ class BotController:
         """The running bot's latest Observation. None until it has read a
         frame, and once it stops."""
         return self._observation
+
+    @property
+    def active_mode(self) -> BotMode:
+        """The running bot's mode, or the mode the next start will use."""
+        with self._lock:
+            bot = self._bot
+            mode = self._mode
+        if bot is not None:
+            running = getattr(bot, "mode", None)
+            if running in ("observe", "battle", "teach"):
+                return running
+        return mode
+
+    def set_mode(self, mode: BotMode) -> bool:
+        """Change what the running bot may do: observe, battle or teach.
+        False if there's no running bot to switch (or it's stopping)."""
+        if mode not in ("observe", "battle", "teach"):
+            raise ValueError(f"Unknown bot mode: {mode!r}")
+        with self._lock:
+            bot = self._bot
+            stopping = self._stop_requested
+            if bot is None or stopping:
+                return False
+            self._mode = mode
+            bot.mode = mode
+        logger.info(f"Switched bot to {mode} mode")
+        return True
+
+    def copy_deck(self) -> dict[str, object]:
+        """Read the user's eight deck cards from a fresh device screenshot
+        and save them into bot.deck. Raises PlayRejected if the bot isn't
+        running; DeckReadError if the screen can't be read as a deck."""
+        from clashroyale_noob_bot.detectors.deck_screen import (
+            DeckReadError,
+            DeckScreenReader,
+        )
+
+        bot = self._running_bot()
+        screenshot = bot.emulator.take_screenshot()
+        if screenshot is None:
+            raise DeckReadError("No screenshot from the device.")
+        result = DeckScreenReader().read(screenshot)
+        deck = [card.name for card in result.cards]
+        self.update_config({"bot": {"deck": deck}})
+        return {
+            "deck": deck,
+            "source": result.source,
+            "confidence": round(float(result.confidence), 3),
+            "note": result.note,
+        }
 
     @property
     def is_external(self) -> bool:
@@ -224,6 +277,9 @@ class BotController:
                 "deck_known_count": 0,
                 "deck_complete": False,
                 "cards_seen": [],
+                "elixir_exact": None,
+                "uncertainty_elixir": 0.0,
+                "last_event_lag_ms": 0.0,
                 "elixir_low": None,
                 "elixir_high": None,
                 "waste_low": None,
@@ -381,18 +437,26 @@ class BotController:
             return BotStatus.PAUSED
         return BotStatus.RUNNING
 
-    def start(self) -> bool:
+    def start(self, mode: BotMode | None = None) -> bool:
         """Start a bot with the current config. False if one is already
-        running or still shutting down, so two never run at once."""
+        running or still shutting down, so two never run at once.
+
+        ``mode`` is what the bot may do: ``observe`` (the default), ``battle``
+        or ``teach``. Without it, the last mode requested is kept (observe
+        at first)."""
+        if mode is not None and mode not in ("observe", "battle", "teach"):
+            raise ValueError(f"Unknown bot mode: {mode!r}")
         with self._lock:
             if self._thread is not None:
                 return False
             self._stop_requested = False
+            if mode is not None:
+                self._mode = mode
             # A copy, so changes made while it runs can't reach it halfway.
             with self._config_lock:
                 config = self.config.model_copy(deep=True)
             self._thread = threading.Thread(
-                target=self._run, args=(config,), daemon=True
+                target=self._run, args=(config, self._mode), daemon=True
             )
             self._thread.start()
         logger.info("Starting bot")
@@ -481,7 +545,7 @@ class BotController:
             except Exception:
                 logger.exception("Observation listener failed")
 
-    def _run(self, config: Config) -> None:
+    def _run(self, config: Config, mode: BotMode = "observe") -> None:
         """Runs on the bot's thread, with the config it started with."""
         try:
             actions = (
@@ -496,6 +560,9 @@ class BotController:
                 on_observation=self._emit_observation,
                 policy=self.policy,
             )
+            # Set after construction so test doubles with the old
+            # constructor signature keep working.
+            bot.mode = mode
             with self._lock:
                 self._bot = bot
                 stop_now = self._stop_requested

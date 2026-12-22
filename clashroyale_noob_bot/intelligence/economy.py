@@ -1,8 +1,11 @@
 """Elixir timelines, spending plans and card-cycle beliefs.
 
 Elixir values from the live screen are integers, so an unread fraction is
-kept as a known lower bound. Opponent elixir is never displayed: it is
-represented as an interval with explicit assumptions, not as a fact.
+kept as a known lower bound. Opponent elixir is an exact ledger: starting
+elixir, game-data regeneration capped at 10, and the cost of every observed
+play subtracted at the time it was seen. Anything the ledger couldn't place
+(unseen or untimed plays, unidentified spells) is reported as a separate
+uncertainty, never folded into the number.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from clashroyale_noob_bot.game import game_data
+from clashroyale_noob_bot.game.cards import Cards
 from clashroyale_noob_bot.game.screens import ScreenName
 
 if TYPE_CHECKING:
@@ -362,12 +366,29 @@ class OpponentRead:
     confidence: float
     assumptions: tuple[str, ...]
     limitations: tuple[str, ...]
+    # The exact ledger value (single number) and how much it could be off
+    # by from unknown spend. When every enemy play is seen this is exact
+    # and ``uncertainty_elixir`` is 0.
+    elixir_exact: float | None = None
+    uncertainty_elixir: float = 0.0
+    last_event_lag_ms: float | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "available": True,
             "elapsed": (
                 None if self.elapsed is None else round(self.elapsed, 3)
+            ),
+            "elixir_exact": (
+                None
+                if self.elixir_exact is None
+                else round(self.elixir_exact, 3)
+            ),
+            "uncertainty_elixir": round(self.uncertainty_elixir, 3),
+            "last_event_lag_ms": (
+                None
+                if self.last_event_lag_ms is None
+                else round(self.last_event_lag_ms, 1)
             ),
             "elixir_low": (
                 None if self.elixir_low is None else round(self.elixir_low, 3)
@@ -413,6 +434,13 @@ class OpponentBelief:
     plays: list[OpponentPlay] = field(default_factory=list)
     unseen_cost_budget: float = 0.0
     timing_uncertainty: float = 0.0
+    # Cost that may have been spent on an event seen without a matching
+    # play (e.g. a spell whose card couldn't be identified). Kept apart
+    # from unseen_cost_budget, which is about plays whose timing was lost.
+    event_uncertainty: float = 0.0
+    # Time between a play's real moment and the frame it was seen on, in
+    # milliseconds, for the most recent observed play.
+    last_event_lag_ms: float = 0.0
     _last_elapsed: float = 0.0
 
     def __post_init__(self) -> None:
@@ -440,6 +468,42 @@ class OpponentBelief:
             p.cost for p in self.plays if not p.observed
         )
 
+    def elixir_exact(self, elapsed: float) -> float:
+        """The opponent's exact elixir at ``elapsed`` from the ledger.
+
+        Starting elixir, game-data regeneration capped at the maximum, and
+        the cost of every observed play subtracted at the time it was
+        seen. With every play seen this is exact, including across the cap:
+        an opponent sitting at 10 and spending from 10 is exact again right
+        after the spend. Unknown spend (unseen budget, untimed plays,
+        unidentified events) is not assumed away; it is reported separately
+        by :meth:`elixir_uncertainty`.
+        """
+        if elapsed < 0:
+            raise ValueError("elapsed time must be non-negative")
+        current = float(self.model.starting_elixir)
+        cursor = 0.0
+        for play in sorted(
+            (p for p in self.plays if p.observed), key=lambda p: p.elapsed
+        ):
+            if play.elapsed > elapsed:
+                break
+            current, _ = self.model.advance(current, cursor, play.elapsed)
+            current = max(0.0, current - play.cost)
+            cursor = play.elapsed
+        current, _ = self.model.advance(current, cursor, elapsed)
+        return current
+
+    def elixir_uncertainty(self) -> float:
+        """Elixir the opponent may have spent that the ledger couldn't
+        place: cards seen without a time, plus events seen without a
+        matching play. Zero when every play was seen."""
+        return (
+            self.unseen_cost_budget
+            + self.event_uncertainty
+            + sum(p.cost for p in self.plays if not p.observed)
+        )
+
     def elixir_estimate(self, elapsed: float) -> tuple[float, float]:
         """Estimated opponent elixir interval [low, high] at ``elapsed``.
 
@@ -453,7 +517,6 @@ class OpponentBelief:
             raise ValueError("elapsed time must be non-negative")
         current = float(self.model.starting_elixir)
         cursor = 0.0
-        low_extra = self._unseen_drain() + self.timing_uncertainty
         for play in sorted(
             (p for p in self.plays if p.observed), key=lambda p: p.elapsed
         ):
@@ -464,6 +527,7 @@ class OpponentBelief:
             cursor = play.elapsed
         current, _ = self.model.advance(current, cursor, elapsed)
         high = current
+        low_extra = self._unseen_drain() + self.timing_uncertainty
         low = max(0.0, current - low_extra)
         return (low, high)
 
@@ -847,8 +911,15 @@ class BattleEconomy:
     def _sync_opponent(
         self, state: State, elapsed: float | None, dt: float | None
     ) -> None:
+        events = [
+            event
+            for event in getattr(state, "events", ())
+            if getattr(event, "side", None) == "enemy"
+        ]
         current_cards = list(state.opponent_cards)
         current = tuple(card.name for card in current_cards)
+        new_cards: list[Card] = []
+        skip_events: set[str] = set()
         if not self._opponent_initialized:
             for card in current_cards:
                 self._opponent.record_card_seen(card.name)
@@ -861,43 +932,91 @@ class BattleEconomy:
                 )
             self._seen_opponent = current
             self._opponent_initialized = True
-            return
-        if current == self._seen_opponent:
-            return
-        previous = self._seen_opponent
-        if current[: len(previous)] == previous:
-            new_cards = current_cards[len(previous) :]
-        else:
-            known = set(previous)
-            new_cards = [
-                card for card in current_cards if card.name not in known
-            ]
-            self._note(
-                "Opponent card list changed unexpectedly; only newly seen "
-                "card names were recorded."
-            )
+            # Cards already charged above must not be charged again by an
+            # event on this first frame.
+            skip_events = set(current)
+        elif current != self._seen_opponent:
+            previous = self._seen_opponent
+            if current[: len(previous)] == previous:
+                new_cards = current_cards[len(previous) :]
+            else:
+                known = set(previous)
+                new_cards = [
+                    card for card in current_cards if card.name not in known
+                ]
+                self._note(
+                    "Opponent card list changed unexpectedly; only newly "
+                    "seen card names were recorded."
+                )
+            self._seen_opponent = current
         timing_added = False
-        for card in new_cards:
-            self._opponent.record_card_seen(card.name)
-            cost = _card_cost(card)
+
+        def record(
+            card_name: str, cost: float, *, card: Card | None = None
+        ) -> None:
+            nonlocal timing_added
+            self._opponent.record_card_seen(card_name)
             if elapsed is not None:
                 self._opponent.record_play(
-                    OpponentPlay(card.name, elapsed, cost, observed=True)
+                    OpponentPlay(card_name, elapsed, cost, observed=True)
                 )
                 if dt is not None and dt > 0 and not timing_added:
                     rate = self.model.seconds_per_elixir(elapsed)
                     self._opponent.timing_uncertainty += (
                         dt / rate if rate > 0 else 0.0
                     )
+                    self._opponent.last_event_lag_ms = dt * 1000.0
                     timing_added = True
             else:
                 self._opponent.unseen_cost_budget += cost
                 self._note(
-                    "Opponent card seen while the battle timer was unread; "
+                    "Opponent play seen while the battle timer was unread; "
                     "its timing is unknown, so its cost is kept as unseen "
                     "spend budget."
                 )
-        self._seen_opponent = current
+
+        for card in new_cards:
+            cost = _card_cost(card)
+            event_cost = next(
+                (
+                    e.cost
+                    for e in events
+                    if getattr(e, "card", None) == card.name
+                    and getattr(e, "cost", None) is not None
+                ),
+                None,
+            )
+            if event_cost is not None:
+                cost = float(event_cost)
+            record(card.name, cost, card=card)
+            skip_events.add(card.name)
+
+        for event in events:
+            card_name = getattr(event, "card", None)
+            if card_name is None:
+                # A spell or effect the opponent paid for but that could
+                # not be named: the ledger can't place its cost, so it is
+                # carried as uncertainty rather than guessed away.
+                cost = getattr(event, "cost", None)
+                amount = float(cost) if cost is not None else 3.0
+                self._opponent.event_uncertainty += amount
+                self._note(
+                    "An enemy spell or effect could not be identified; up "
+                    f"to {amount:g} elixir of opponent spend is unaccounted for."
+                )
+                continue
+            if card_name in skip_events:
+                continue
+            try:
+                card = Cards.by_name(card_name)
+            except KeyError:
+                continue
+            cost = getattr(event, "cost", None)
+            record(
+                card.name,
+                float(cost) if cost is not None else _card_cost(card),
+                card=card,
+            )
 
     def _apply_play(
         self,
@@ -1263,9 +1382,11 @@ class BattleEconomy:
             return None
         elapsed = self._elapsed
         elixir_low = elixir_high = None
+        elixir_exact = None
         waste_low = waste_high = None
         if elapsed is not None:
             elixir_low, elixir_high = self._opponent.elixir_estimate(elapsed)
+            elixir_exact = self._opponent.elixir_exact(elapsed)
             waste_low, waste_high = self._opponent.waste_estimate(elapsed)
         deck = self._opponent.deck
         deck_known = len(deck)
@@ -1292,16 +1413,23 @@ class BattleEconomy:
                 cooling_down.append((card, availability.plays_until_available))
         assumptions = (
             (
-                "Opponent elixir is an uncertainty interval, not an "
-                "observation: the high bound assumes only observed plays; the "
-                "low bound subtracts the unseen spend budget and timing "
-                "uncertainty."
+                "Opponent elixir is a single ledger value: starting elixir "
+                "plus game-data regeneration capped at 10, minus each "
+                "observed play's cost. Spend the ledger could not place is "
+                "reported separately as uncertainty_elixir; when it is 0 the "
+                "number is exact."
+            ),
+            (
+                "Opponent elixir is also kept as an interval for callers that "
+                "want a conservative bound: the high bound assumes only "
+                "observed plays; the low bound subtracts the unseen spend "
+                "budget and timing uncertainty."
             ),
             (
                 "Opponent card availability is inferred from observed plays "
                 "since the card was last seen: four other plays cycle it back "
-                "into the hand; spells are never observed, so unseen cards "
-                "stay unknown."
+                "into the hand; cards never seen, including unidentified "
+                "spells, stay unknown."
             ),
             (
                 "Opponent confidence is a heuristic observability score: 0.25 "
@@ -1350,6 +1478,9 @@ class BattleEconomy:
             confidence=confidence,
             assumptions=assumptions,
             limitations=tuple(limitations),
+            elixir_exact=elixir_exact,
+            uncertainty_elixir=self._opponent.elixir_uncertainty(),
+            last_event_lag_ms=self._opponent.last_event_lag_ms,
         )
 
     def _opponent_snapshot(self) -> dict[str, object]:
@@ -1367,11 +1498,13 @@ class BattleEconomy:
                 }
             )
         elixir_low = elixir_high = None
+        elixir_exact = None
         waste_low = waste_high = None
         if elapsed is not None:
             low, high = self._opponent.elixir_estimate(elapsed)
             elixir_low = round(low, 3)
             elixir_high = round(high, 3)
+            elixir_exact = round(self._opponent.elixir_exact(elapsed), 3)
             w_low, w_high = self._opponent.waste_estimate(elapsed)
             waste_low = round(w_low, 3)
             waste_high = round(w_high, 3)
@@ -1380,6 +1513,11 @@ class BattleEconomy:
             "deck_known_count": len(self._opponent.deck),
             "deck_complete": len(self._opponent.deck) == CYCLE_SIZE,
             "cards_seen": list(self._seen_opponent),
+            "elixir_exact": elixir_exact,
+            "uncertainty_elixir": round(
+                self._opponent.elixir_uncertainty(), 3
+            ),
+            "last_event_lag_ms": round(self._opponent.last_event_lag_ms, 1),
             "elixir_low": elixir_low,
             "elixir_high": elixir_high,
             "waste_low": waste_low,
@@ -1440,6 +1578,7 @@ class BattleEconomy:
                 )
         else:
             opponent = self._opponent_snapshot()
+            opponent["elixir_exact"] = None
             opponent["elixir_low"] = None
             opponent["elixir_high"] = None
             opponent["waste_low"] = None
@@ -1456,10 +1595,17 @@ class BattleEconomy:
                 "capacity cap as waste."
             ),
             (
-                "Opponent elixir is an uncertainty interval, not an "
-                "observation: the high bound assumes only observed plays; "
-                "the low bound subtracts the unseen spend budget and timing "
-                "uncertainty."
+                "Opponent elixir is a single ledger value: starting elixir "
+                "plus game-data regeneration capped at 10, minus each "
+                "observed play's cost. Spend the ledger could not place is "
+                "reported separately as uncertainty_elixir; when it is 0 "
+                "the number is exact."
+            ),
+            (
+                "Opponent elixir is also kept as an uncertainty interval for "
+                "callers that want a conservative bound: the high bound "
+                "assumes only observed plays; the low bound subtracts the "
+                "unseen spend budget and timing uncertainty."
             ),
             (
                 "Opponent waste is an estimated interval: the high bound "

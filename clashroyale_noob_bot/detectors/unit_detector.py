@@ -146,6 +146,34 @@ DETECTOR_UNITS = [
     Units.BOMB,
 ]
 
+# Cheap units that come in groups on neighbouring tiles. Decoded with a
+# tighter merge radius and lower threshold so every member is counted.
+SWARM_UNITS = frozenset(
+    unit.name
+    for unit in (
+        Units.SKELETON,
+        Units.BAT,
+        Units.SPEAR_GOBLIN,
+        Units.GOBLIN,
+        Units.WALL_BREAKER,
+        Units.MINION,
+        Units.GUARD,
+        Units.LAVA_PUP,
+        Units.GOLEMITE,
+        Units.FIRE_SPIRIT,
+        Units.ELECTRO_SPIRIT,
+        Units.ICE_SPIRIT,
+        Units.HEAL_SPIRIT,
+        Units.BARBARIAN,
+        Units.ELITE_BARBARIAN,
+        Units.ROYAL_RECRUIT,
+        Units.RASCAL_BOY,
+        Units.RASCAL_GIRL,
+        Units.PHOENIX_SMALL,
+        Units.GOBLIN_DEMOLISHER,
+        Units.SKELETON_BARREL,
+    )
+)
 # Ground units that can still end up on a tower's tiles: a balloon's bomb
 # falls where it dies, and so does a phoenix's egg.
 CAN_LAND_ON_TOWERS = frozenset({Units.BOMB.name, Units.PHOENIX_EGG.name})
@@ -224,6 +252,13 @@ class UnitDetector:
     There's no box: a detection is a unit on a tile.
     """
 
+    # Swarm members (skeletons, bats, goblins, minions...) stand only
+    # 0.4-0.6 tiles apart, so a shared 0.6-tile merge radius collapsed a
+    # whole Skeleton Army into one unit. They get their own tighter merge
+    # radius and a lower acceptance threshold, since a single tiny member
+    # scores lower than a big troop on the cell map.
+    SWARM_MERGE_RADIUS = 0.3  # tiles
+    SWARM_OFFSET_CONF = 0.2
     # Foot decoding: both chosen on synthetic val (Nov 2026).
     OFFSET_CONF = 0.4
     MERGE_RADIUS = 0.6  # tiles
@@ -457,7 +492,16 @@ class UnitDetector:
         tile is its foot's, and (foot row, foot column) are continuous tile
         coordinates from the grid's top-left."""
         sub = probs.shape[1] // self.ROWS
-        channels, rows, cols = np.nonzero(probs >= self.OFFSET_CONF)
+        thresholds = np.array(
+            [
+                self.SWARM_OFFSET_CONF
+                if self.units[channel // 2].name in SWARM_UNITS
+                else self.OFFSET_CONF
+                for channel in range(probs.shape[0])
+            ],
+            dtype=probs.dtype,
+        )
+        channels, rows, cols = np.nonzero(probs >= thresholds[:, None, None])
         scores = probs[channels, rows, cols]
         groups = self._foot_groups[channels]
         # Feet in tiles, as (row, column) from the grid's top-left.
@@ -478,9 +522,12 @@ class UnitDetector:
             channel = int(channels[k])
             if blocked is not None and blocked[channel, tile_row, tile_col]:
                 continue
-            if any(
-                np.hypot(*(foot - other)) < self.MERGE_RADIUS for other in kept
-            ):
+            radius = (
+                self.SWARM_MERGE_RADIUS
+                if self.units[channel // 2].name in SWARM_UNITS
+                else self.MERGE_RADIUS
+            )
+            if any(np.hypot(*(foot - other)) < radius for other in kept):
                 continue
             kept.append(foot)
             found.append(

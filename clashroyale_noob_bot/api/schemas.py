@@ -549,6 +549,22 @@ class IntelligenceDecisionOut(BaseModel):
     updated_at: float | None = None
 
 
+class ModeOut(BaseModel):
+    # The bot's run status and what it is allowed to do right now.
+    status: Literal["stopped", "running", "paused", "stopping"]
+    mode: Literal["observe", "battle", "teach"]
+
+
+class DeckCopyOut(BaseModel):
+    # The eight card names read from the deck screen and saved into
+    # bot.deck. ``source`` says how they were read ("cv" now; "vlm" when
+    # the slow vision model is enabled and healthy).
+    deck: list[str]
+    source: str
+    confidence: float
+    note: str
+
+
 def card_out(card: Card) -> CardOut:
     return CardOut(
         name=card.name,

@@ -80,6 +80,9 @@ class OpponentDeck:
         # sure=True.
         self._seen: dict[int, tuple[Unit, float | None, bool]] = {}
         self._next_saw = -1
+        # Cards seen directly without a track: spells (detected from their
+        # effect and damage), which leave no unit behind.
+        self._saw_cards: list[Card] = []
         self._complete = False
         self._possible: set[Unit] = set()
 
@@ -88,8 +91,23 @@ class OpponentDeck:
         self.unresolved = set()
         self._seen = {}
         self._next_saw = -1
+        self._saw_cards = []
         self._complete = False
         self._possible = set()
+
+    def saw_card(self, card_name: str) -> None:
+        """Count a card the opponent definitely played without a unit
+        track, such as a detected spell."""
+        try:
+            card = Cards.by_name(card_name)
+        except KeyError:
+            return
+        if card in self._saw_cards:
+            return
+        self._saw_cards.append(card)
+        if card not in self.cards:
+            logger.info(f"Opponent plays {card.name}")
+        self._rebuild()
 
     def update(self, tracks: Iterable["Track"]) -> None:
         """Learn from the tracked units after a frame: the opponent's that
@@ -155,8 +173,12 @@ class OpponentDeck:
             elif cards:
                 ambiguous.append(unit)
         cards = list(support)  # first seen first
+        # Cards seen directly (spells) are known cards too.
+        cards.extend(card for card in self._saw_cards if card not in support)
         if len(cards) > DECK_SIZE:
-            kept = sorted(cards, key=lambda c: -support[c])[:DECK_SIZE]
+            kept = sorted(
+                cards, key=lambda c: (c not in support, -support.get(c, 0))
+            )[:DECK_SIZE]
             logger.debug(
                 f"Units name {len(cards)} opponent cards, more than a "
                 f"deck: dropping {[c.name for c in cards if c not in kept]}"
