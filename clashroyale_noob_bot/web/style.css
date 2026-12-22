@@ -181,6 +181,63 @@ main {
   outline: 2px solid var(--accent); outline-offset: -1px;
   background: var(--panel);
 }
+
+/* Deck slot card selector (dropdown + input) */
+.deck-slot-selector {
+  position: relative;
+  display: inline-flex;
+  width: 100%;
+}
+.deck-slot-input {
+  width: 100%;
+  padding-right: 24px; /* room for dropdown arrow */
+  box-sizing: border-box;
+}
+.deck-slot-input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+.deck-slot-arrow {
+  position: absolute;
+  right: 8px; top: 50%;
+  transform: translateY(-50%);
+  width: 0; height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 5px solid var(--muted);
+  pointer-events: none;
+}
+.deck-slot-dropdown {
+  position: absolute;
+  left: 0; right: 0; top: 100%;
+  max-height: 240px; overflow-y: auto;
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 6px; border-top: none;
+  z-index: 50; display: none; box-shadow: 0 4px 12px rgba(0,0,0,.3);
+}
+.deck-slot-dropdown.open { display: block; }
+.deck-slot-option {
+  padding: 6px 8px; font-size: 12px; color: var(--text);
+  cursor: pointer; white-space: nowrap; overflow-hidden; text-overflow: ellipsis;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.deck-slot-option:hover, .deck-slot-option.selected {
+  background: var(--accent-2); color: #fff;
+}
+.deck-slot-option .cost {
+  color: var(--muted); font-size: 11px; margin-left: 8px;
+}
+.deck-slot-option.selected .cost { color: #ffe0b2; }
+.deck-slot-clear {
+  font-size: 11px; color: var(--bad); cursor: pointer; padding: 4px 8px;
+}
+.deck-slot-clear:hover { background: rgba(248, 81, 73, 0.1); }
+.deck-slot-empty {
+  color: var(--muted); font-style: italic; font-size: 11px;
+  padding: 6px 8px;
+}
+.deck-slot-noresults {
+  color: var(--muted); font-size: 11px; padding: 6px 8px;
+}
 .deck-slot.filled { border-color: var(--ally); }
 #opp-deck-cards .deck-slot.filled { border-color: var(--enemy); }
 .deck-slot.unknown {

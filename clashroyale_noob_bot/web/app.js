@@ -19,6 +19,7 @@ let config = null;
 let latestState = null;
 let latestEconomy = null;
 let lastNarrationKey = "";
+let cardList = []; // All cards from /api/meta, for deck slot dropdown
 
 $("logo")?.addEventListener("error", (e) => e.currentTarget.remove());
 $("settings").addEventListener("submit", (e) => e.preventDefault());
@@ -302,19 +303,50 @@ function renderDeckSlots(container, cards, tag = "div", editable = false) {
     const filled = Boolean(name);
     const cls = "deck-slot " + (filled ? "filled" : "unknown");
     if (editable) {
+      const wrapper = el("div", "deck-slot-selector");
       const input = el("input");
       input.type = "text";
       input.value = name ? pretty(name) : "";
-      input.placeholder = filled ? "" : "card name";
-      input.title = filled ? pretty(name) : "Enter a card name";
+      input.placeholder = filled ? "" : "pick a card…";
+      input.title = filled ? pretty(name) : "Select a card";
       input.dataset.slot = i;
       input.className = "deck-slot-input";
       input.spellcheck = false;
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") input.blur();
+      input.autocomplete = "off";
+
+      const arrow = el("div", "deck-slot-arrow");
+      const dropdown = el("div", "deck-slot-dropdown");
+      dropdown.dataset.slot = i;
+
+      // Show dropdown on focus/click.
+      input.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openDeckDropdown(i, input.value);
       });
-      input.addEventListener("blur", () => { void saveDeckSlot(i, input.value); });
-      nodes.push(input);
+      input.addEventListener("focus", (e) => {
+        e.stopPropagation();
+        openDeckDropdown(i, input.value);
+      });
+      // Filter as you type.
+      input.addEventListener("input", (e) => {
+        openDeckDropdown(i, input.value);
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const first = dropdown.querySelector(".deck-slot-option");
+          if (first) selectDeckCard(i, first.dataset.card);
+        } else if (e.key === "Escape") {
+          closeAllDropdowns();
+        }
+      });
+      // Save on blur (but let dropdown clicks fire first).
+      input.addEventListener("blur", () => {
+        setTimeout(() => { closeAllDropdowns(); saveDeckSlot(i, input.value); }, 150);
+      });
+
+      wrapper.append(input, arrow, dropdown);
+      nodes.push(wrapper);
     } else {
       const slot = el(tag, cls, name ? pretty(name) : "?");
       slot.title = name ? pretty(name) : "Not confirmed yet";
@@ -324,6 +356,67 @@ function renderDeckSlots(container, cards, tag = "div", editable = false) {
   container.replaceChildren(...nodes);
 }
 
+function closeAllDropdowns() {
+  for (const d of document.querySelectorAll(".deck-slot-dropdown")) {
+    d.classList.remove("open");
+  }
+}
+
+// Close dropdowns when clicking anywhere else.
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".deck-slot-selector")) closeAllDropdowns();
+});
+
+function openDeckDropdown(slot, currentText) {
+  const dropdown = document.querySelector(`.deck-slot-dropdown[data-slot="${slot}"]`);
+  if (!dropdown) return;
+  const query = currentText.toLowerCase().trim();
+  dropdown.replaceChildren();
+
+  if (!cardList.length) {
+    const empty = el("div", "deck-slot-empty");
+    empty.textContent = "Loading card list…";
+    dropdown.append(empty);
+    dropdown.classList.add("open");
+    return;
+  }
+
+  const filtered = cardList.filter(c => c.name.toLowerCase().includes(query));
+
+  if (!filtered.length) {
+    const none = el("div", "deck-slot-noresults");
+    none.textContent = "No cards match.";
+    dropdown.append(none);
+    dropdown.classList.add("open");
+    return;
+  }
+
+  for (const card of filtered) {
+    const option = el("div", "deck-slot-option");
+    option.dataset.card = card.name;
+    option.textContent = pretty(card.name);
+    const cost = el("span", "cost", card.cost != null ? String(card.cost) : "?");
+    option.append(cost);
+    // Highlight if this slot already has this card.
+    if (card.name === (config?.bot?.deck?.[slot] ?? "")) {
+      option.classList.add("selected");
+    }
+    option.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      selectDeckCard(slot, card.name);
+    });
+    dropdown.append(option);
+  }
+  dropdown.classList.add("open");
+}
+
+function selectDeckCard(slot, cardName) {
+  const input = document.querySelector(`.deck-slot-input[data-slot="${slot}"]`);
+  if (input) input.value = pretty(cardName);
+  closeAllDropdowns();
+  saveDeckSlot(slot, cardName);
+}
+
 async function saveDeckSlot(slot, value) {
   const note = $("deck-edit-note");
   const trimmed = value.trim();
@@ -331,7 +424,20 @@ async function saveDeckSlot(slot, value) {
     // Read current deck, replace one slot, send the whole deck back.
     const current = await api("GET", "/config");
     const deck = Array.isArray(current.bot?.deck) ? [...current.bot.deck] : [];
-    deck[slot] = trimmed ? trimmed.toLowerCase().replace(/[^a-z0-9]/g, "_") : "";
+    // Normalize: if the value matches a known card name (pretty or raw), use it.
+    let normalized = "";
+    if (trimmed) {
+      const match = cardList.find(c => pretty(c.name).toLowerCase() === trimmed.toLowerCase()
+                                || c.name.toLowerCase() === trimmed.toLowerCase()
+                                || c.name.toLowerCase().replace(/ /g, "_") === trimmed.toLowerCase());
+      if (match) {
+        normalized = match.name;
+      } else {
+        // Fallback: normalize as before.
+        normalized = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "_");
+      }
+    }
+    deck[slot] = normalized;
     await api("PATCH", "/config", { bot: { deck } });
     note.classList.remove("error");
     note.textContent = `Slot ${slot + 1} updated.`;
@@ -343,6 +449,18 @@ async function saveDeckSlot(slot, value) {
     note.textContent = e.message;
     // Re-render to revert the input.
     showConfig(await api("GET", "/config"));
+  }
+}
+
+async function loadCardList() {
+  try {
+    const meta = await api("GET", "/meta");
+    cardList = Array.isArray(meta?.cards) ? meta.cards : [];
+    // Re-render deck slots so dropdowns are populated.
+    if (config?.bot?.deck) renderMyDeck(config.bot.deck);
+  } catch (e) {
+    // Non-fatal; dropdowns will show "Loading card list…" until it works.
+    console.warn("Could not load card list:", e.message);
   }
 }
 
@@ -1037,6 +1155,7 @@ stream("/events", {
       showConfig(cfg);
       showMode(currentMode);
       await refreshVlmHealth();
+      await loadCardList();
       refreshIntelligence();
     } catch (e) {
       toast(e.message, true);
