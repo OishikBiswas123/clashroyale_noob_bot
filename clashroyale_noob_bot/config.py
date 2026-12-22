@@ -101,6 +101,12 @@ class BotConfig(_Section):
             )
         return [bool(v) for v in value]
 
+    # Slot 2 (index 1): whether the card is a champion/hero.
+    deck_champion: bool = False
+
+    # Slot 3 (index 2): "normal", "evo" or "champion".
+    deck_slot3_type: Literal["normal", "evo", "champion"] = "normal"
+
 
 class AdbConfig(_Section):
     device_serial: str

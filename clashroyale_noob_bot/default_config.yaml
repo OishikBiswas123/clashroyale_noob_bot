@@ -49,6 +49,12 @@ bot:
     - false
     - false
 
+  # Slot 2 (index 1): whether the card is played as a champion/hero.
+  deck_champion: false
+
+  # Slot 3 (index 2): "normal", "evo" or "champion".
+  deck_slot3_type: normal
+
 adb:
   # The serial number of your device
   # Use adb devices to obtain it

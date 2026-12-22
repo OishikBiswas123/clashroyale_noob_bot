@@ -300,6 +300,8 @@ function renderDeckSlots(container, cards, tag = "div", editable = false) {
   const evoFlags = Array.isArray(config?.bot?.deck_evo)
     ? config.bot.deck_evo
     : new Array(DECK_SIZE).fill(false);
+  const slot1Champion = config?.bot?.deck_champion === true;
+  const slot2Type = config?.bot?.deck_slot3_type ?? "normal";
   const nodes = [];
   for (let i = 0; i < DECK_SIZE; i++) {
     const name = known[i];
@@ -352,28 +354,58 @@ function renderDeckSlots(container, cards, tag = "div", editable = false) {
         setTimeout(() => { closeAllDropdowns(); saveDeckSlot(i, input.value); }, 150);
       });
 
-      // Evo toggle button.
-      const evoBtn = el("button", "deck-evo-toggle " + (isEvo ? "active" : ""));
-      evoBtn.title = isEvo ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
-      evoBtn.textContent = "E";
-      evoBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const now = !isEvo;
-        evoBtn.classList.toggle("active", now);
-        evoBtn.title = now ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
-        saveDeckEvo(i, now);
-      });
-
-      // Champion badge.
-      const champBadge = el("span", "deck-champ-badge");
-      if (isChampion) {
-        champBadge.textContent = "C+" + abilityCost;
-        champBadge.title = "Champion card — ability costs " + abilityCost + " elixir";
-      } else {
-        champBadge.style.display = "none";
+      // Slot 1 (index 0): Evo on/off toggle only.
+      if (i === 0) {
+        const evoBtn = el("button", "deck-evo-toggle " + (isEvo ? "active" : ""));
+        evoBtn.title = isEvo ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
+        evoBtn.textContent = "Evo";
+        evoBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const now = !isEvo;
+          evoBtn.classList.toggle("active", now);
+          evoBtn.title = now ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
+          saveDeckEvo(0, now);
+        });
+        wrapper.append(input, arrow, dropdown, evoBtn);
       }
-
-      wrapper.append(input, arrow, dropdown, evoBtn, champBadge);
+      // Slot 2 (index 1): Champion on/off toggle only.
+      else if (i === 1) {
+        const champBtn = el("button", "deck-champ-toggle " + (slot1Champion ? "active" : ""));
+        champBtn.title = slot1Champion ? "Champion: on — click to turn off" : "Champion: off — click to turn on";
+        champBtn.textContent = "Champion";
+        champBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const now = !slot1Champion;
+          champBtn.classList.toggle("active", now);
+          champBtn.title = now ? "Champion: on — click to turn off" : "Champion: off — click to turn on";
+          saveDeckChampion(now);
+        });
+        wrapper.append(input, arrow, dropdown, champBtn);
+      }
+      // Slot 3 (index 2): Dropdown — normal / evo / champion.
+      else if (i === 2) {
+        const typeSelect = el("select", "deck-slot3-type");
+        typeSelect.title = "Slot 3: normal / evo / champion";
+        const normalOpt = el("option", "", "Normal");
+        normalOpt.value = "normal";
+        const evoOpt = el("option", "", "Evo");
+        evoOpt.value = "evo";
+        const champOpt = el("option", "", "Champion");
+        champOpt.value = "champion";
+        [normalOpt, evoOpt, champOpt].forEach(o => {
+          if (o.value === slot2Type) o.selected = true;
+          typeSelect.appendChild(o);
+        });
+        typeSelect.addEventListener("change", (ev) => {
+          ev.stopPropagation();
+          saveDeckSlot3Type(typeSelect.value);
+        });
+        wrapper.append(input, arrow, dropdown, typeSelect);
+      }
+      // Slots 4-8 (indices 3-7): no toggles at all.
+      else {
+        wrapper.append(input, arrow, dropdown);
+      }
       nodes.push(wrapper);
     } else {
       const slot = el(tag, cls, name ? pretty(name) : "?");
@@ -499,6 +531,36 @@ async function saveDeckEvo(slot, isEvo) {
     note.textContent = `Slot ${slot + 1} evo: ${isEvo ? "on" : "off"}.`;
     setTimeout(() => { note.textContent = ""; }, 2000);
     // Refresh to show validated value.
+    showConfig(await api("GET", "/config"));
+  } catch (e) {
+    note.classList.add("error");
+    note.textContent = e.message;
+    showConfig(await api("GET", "/config"));
+  }
+}
+
+async function saveDeckChampion(isChampion) {
+  const note = $("deck-edit-note");
+  try {
+    await api("PATCH", "/config", { bot: { deck_champion: isChampion } });
+    note.classList.remove("error");
+    note.textContent = `Slot 2 champion: ${isChampion ? "on" : "off"}.`;
+    setTimeout(() => { note.textContent = ""; }, 2000);
+    showConfig(await api("GET", "/config"));
+  } catch (e) {
+    note.classList.add("error");
+    note.textContent = e.message;
+    showConfig(await api("GET", "/config"));
+  }
+}
+
+async function saveDeckSlot3Type(type) {
+  const note = $("deck-edit-note");
+  try {
+    await api("PATCH", "/config", { bot: { deck_slot3_type: type } });
+    note.classList.remove("error");
+    note.textContent = `Slot 3 type: ${type}.`;
+    setTimeout(() => { note.textContent = ""; }, 2000);
     showConfig(await api("GET", "/config"));
   } catch (e) {
     note.classList.add("error");
