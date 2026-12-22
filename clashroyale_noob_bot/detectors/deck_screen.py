@@ -103,14 +103,34 @@ def _validate_names(names: Sequence[str]) -> list[Card]:
 # squarer (level banners / evo frames change the contour), and they frequently
 # touch each other in a horizontal strip.  These ranges are wide enough to
 # catch real deck-screen card faces while still rejecting obvious junk.
-_MIN_CARD_WIDTH_FRAC = 0.06   # card must be at least  6% of screen width
-_MAX_CARD_WIDTH_FRAC = 0.50   # card must be at most  50% of screen width
-_MIN_CARD_HEIGHT_FRAC = 0.07  # card must be at least  7% of screen height
-_MAX_CARD_HEIGHT_FRAC = 0.40  # card must be at most  40% of screen height
-_MIN_CARD_ASPECT = 0.55       # squarer than battle-hand cards (0.803)
-_MAX_CARD_ASPECT = 1.25       # wider than battle-hand cards (evo frames)
-_MIN_CARD_AREA_FRAC = 0.004   # tiny slivers are not cards
-_MAX_CARD_AREA_FRAC = 0.15    # huge blobs are not cards
+_MIN_CARD_WIDTH_FRAC = 0.05   # card must be at least  5% of screen width
+_MAX_CARD_WIDTH_FRAC = 0.55   # card must be at most  55% of screen width
+_MIN_CARD_HEIGHT_FRAC = 0.06  # card must be at least  6% of screen height
+_MAX_CARD_HEIGHT_FRAC = 0.45  # card must be at most  45% of screen height
+_MIN_CARD_ASPECT = 0.50       # squarer than battle-hand cards (0.803)
+_MAX_CARD_ASPECT = 1.35       # wider than battle-hand cards (evo frames)
+_MIN_CARD_AREA_FRAC = 0.003   # tiny slivers are not cards
+_MAX_CARD_AREA_FRAC = 0.18    # huge blobs are not cards
+
+# When a merged contour is split, try these card aspect ratios.  Deck-screen
+# cards can be squarer than battle-hand cards because level banners and evo
+# frames add height without adding width.
+_SPLIT_ASPECTS = (0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15, 1.20)
+
+
+def _box_dims_pass(w: int, h: int, width: int, height: int) -> bool:
+    """Check if a box of given dimensions could be a card face."""
+    if w < width * _MIN_CARD_WIDTH_FRAC or w > width * _MAX_CARD_WIDTH_FRAC:
+        return False
+    if h < height * _MIN_CARD_HEIGHT_FRAC or h > height * _MAX_CARD_HEIGHT_FRAC:
+        return False
+    if h == 0:
+        return False
+    aspect = w / h
+    if not _MIN_CARD_ASPECT <= aspect <= _MAX_CARD_ASPECT:
+        return False
+    area_ratio = (w * h) / float(width * height)
+    return _MIN_CARD_AREA_FRAC <= area_ratio <= _MAX_CARD_AREA_FRAC
 
 
 def _box_score(
@@ -142,38 +162,182 @@ def _split_merged_contour(
     """Split a wide contour that likely contains multiple touching cards.
 
     Deck-screen cards often sit in a horizontal strip with no gaps, so
-    OpenCV's ``RETR_EXTERNAL`` merges them into one wide contour.  We detect
-    that case (aspect clearly wider than a single card) and slice it
-    vertically into individual card-width boxes.  Card width is estimated
-    from the contour height (card height is more consistent than width when
-    level banners / evo frames are present).
+    OpenCV's ``RETR_EXTERNAL`` merges them into one wide contour.  We try
+    several card aspect ratios and slice counts, keeping the split that
+    produces the most card-sized slices.  Card height is used as the anchor
+    since it is more consistent than width when level banners / evo frames
+    are present.
     """
     left, top, right, bottom = box
     box_w = right - left
     box_h = bottom - top
 
-    # A single card has aspect ~0.80 (w/h).  If this contour is much wider
-    # than tall, it is probably several cards side by side.
-    est_card_w = max(1, int(box_h * 0.80))
-    n_cards = max(1, round(box_w / est_card_w))
-    if n_cards <= 1:
+    # Not wide enough to be merged cards side by side.
+    if box_w <= box_h * 1.30:
         return [box]
 
-    # Clamp: never split into more cards than could fit in the screen width.
-    n_cards = min(n_cards, int(width / est_card_w) or 1)
-    if n_cards <= 1:
-        return [box]
+    best_slices: list[tuple[int, int, int, int]] | None = None
+    best_count = 0
 
-    slice_w = box_w // n_cards
+    for aspect in _SPLIT_ASPECTS:
+        est_card_w = max(1, int(box_h * aspect))
+        n_cards = max(1, round(box_w / est_card_w))
+        if n_cards <= 1:
+            continue
+        # Clamp: never split into more cards than fit across the screen.
+        n_cards = min(n_cards, max(1, width // est_card_w))
+        if n_cards <= 1:
+            continue
+
+        slice_w = box_w // n_cards
+        slices: list[tuple[int, int, int, int]] = []
+        all_pass = True
+        for i in range(n_cards):
+            s_left = left + i * slice_w
+            s_right = (
+                left + (i + 1) * slice_w if i < n_cards - 1 else right
+            )
+            s_w = s_right - s_left
+            if not _box_dims_pass(s_w, box_h, width, height):
+                all_pass = False
+                break
+            slices.append((s_left, top, s_right, bottom))
+
+        if all_pass and len(slices) > best_count:
+            best_slices = slices
+            best_count = len(slices)
+
+    if best_slices:
+        logger.debug(
+            "Split merged contour {box} into {n} slices",
+            box=box,
+            n=best_count,
+        )
+        return best_slices
+
+    return [box]
+
+
+def _card_rows_from_brightness(
+    gray: np.ndarray, width: int, height: int
+) -> list[tuple[int, int]]:
+    """Find horizontal bands where cards are likely, using row-wise
+    brightness variance.  Card areas have more detail (art, text, borders)
+    than the darker background, so they stand out in variance."""
+    row_var = gray.var(axis=1)
+    # Smooth the variance curve to find bands.
+    kernel = np.ones(5) / 5.0
+    smoothed = np.convolve(row_var, kernel, mode="same")
+
+    # Normalize to [0, 1] for thresholding.
+    v_min, v_max = float(smoothed.min()), float(smoothed.max())
+    if v_max - v_min < 1e-6:
+        return []
+    norm = (smoothed - v_min) / (v_max - v_min)
+
+    # Find contiguous bands above a threshold.
+    threshold = 0.30
+    bands: list[tuple[int, int]] = []
+    in_band = False
+    band_start = 0
+    for y in range(height):
+        if norm[y] > threshold and not in_band:
+            in_band = True
+            band_start = y
+        elif norm[y] <= threshold and in_band:
+            in_band = False
+            if y - band_start > height * 0.05:  # band tall enough to be a card row
+                bands.append((band_start, y))
+    if in_band and height - band_start > height * 0.05:
+        bands.append((band_start, height))
+
+    return bands
+
+
+def _card_cols_in_band(
+    gray: np.ndarray, top: int, bottom: int, width: int
+) -> list[int]:
+    """Find vertical card boundaries within a horizontal band by looking at
+    column-wise brightness variance.  Card columns have detail; gaps between
+    cards are flatter."""
+    band = gray[top:bottom, :]
+    col_var = band.var(axis=0)
+    kernel = np.ones(5) / 5.0
+    smoothed = np.convolve(col_var, kernel, mode="same")
+
+    v_min, v_max = float(smoothed.min()), float(smoothed.max())
+    if v_max - v_min < 1e-6:
+        return []
+    norm = (smoothed - v_min) / (v_max - v_min)
+
+    threshold = 0.25
+    edges: list[int] = []
+    in_card = False
+    card_start = 0
+    for x in range(width):
+        if norm[x] > threshold and not in_card:
+            in_card = True
+            card_start = x
+        elif norm[x] <= threshold and in_card:
+            in_card = False
+            card_w = x - card_start
+            if card_w > width * 0.04:  # wide enough to be a card
+                edges.append((card_start, x))
+    if in_card and width - card_start > width * 0.04:
+        edges.append((card_start, width))
+
+    return edges
+
+
+def _grid_fallback_boxes(
+    image: np.ndarray, width: int, height: int
+) -> list[tuple[int, int, int, int]]:
+    """Fallback when contour detection finds fewer than 8 card boxes.
+
+    Analyzes the image to find rows of card-like regions (by brightness
+    variance), then splits each row into columns.  Returns boxes that pass
+    the card-face dimension filters.
+    """
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+    rows = _card_rows_from_brightness(gray, width, height)
+
     boxes: list[tuple[int, int, int, int]] = []
-    for i in range(n_cards):
-        s_left = left + i * slice_w
-        s_right = left + (i + 1) * slice_w if i < n_cards - 1 else right
-        boxes.append((s_left, top, s_right, bottom))
-    logger.debug(
-        "Split merged contour {box} into {n} slices", box=box, n=n_cards
+    for top, bottom in rows:
+        band_h = bottom - top
+        if band_h < height * _MIN_CARD_HEIGHT_FRAC:
+            continue
+        cols = _card_cols_in_band(gray, top, bottom, width)
+        for c_left, c_right in cols:
+            c_w = c_right - c_left
+            if _box_dims_pass(c_w, band_h, width, height):
+                boxes.append((c_left, top, c_right, bottom))
+
+    # Deduplicate overlapping boxes (same card found from multiple bands).
+    boxes.sort(
+        key=lambda b: -(b[2] - b[0]) * (b[3] - b[1])
     )
-    return boxes
+    kept: list[tuple[int, int, int, int]] = []
+    for box in boxes:
+        left, top, right, bottom = box
+        duplicate = False
+        for other in kept:
+            o_left, o_top, o_right, o_bottom = other
+            ix = max(0, min(right, o_right) - max(left, o_left))
+            iy = max(0, min(bottom, o_bottom) - max(top, o_top))
+            if ix * iy > 0.45 * min(
+                (right - left) * (bottom - top),
+                (o_right - o_left) * (o_bottom - o_top),
+            ):
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(box)
+
+    kept.sort(key=lambda box: (box[1], box[0]))
+    logger.debug(
+        "Deck screen: grid fallback found {n} boxes", n=len(kept)
+    )
+    return kept
 
 
 def find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
@@ -186,8 +350,14 @@ def find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     single OpenCV contour may cover several cards side by side.  Such merged
     contours are split vertically into individual card-width boxes before
     deduplication.
+
+    If contour detection finds fewer than eight boxes (common on real deck
+    screens where cards touch and have level banners), a brightness-variance
+    grid fallback is used to locate card rows and columns.
     """
     height, width = image.shape[:2]
+
+    # ---- Primary: contour-based detection -----------------------------------
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     gray = cv2.GaussianBlur(gray, (3, 3), 0)
     edges = cv2.Canny(gray, 40, 120)
@@ -219,15 +389,16 @@ def find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     if rejected:
         logger.debug(
             "Deck screen: contours rejected — {reasons}",
-            reasons=", ".join(f"{k}={v}" for k, v in sorted(rejected.items())),
+            reasons=", ".join(
+                f"{k}={v}" for k, v in sorted(rejected.items())
+            ),
         )
     logger.debug(
         "Deck screen: {n} candidate card boxes after splitting",
         n=len(candidates),
     )
 
-    # A card's frame can be detected twice (inner art and outer frame):
-    # keep the biggest box of any overlapping pair.
+    # Deduplicate overlapping boxes (inner art + outer frame of same card).
     candidates.sort(
         key=lambda item: -(item[0][2] - item[0][0]) * (item[0][3] - item[0][1])
     )
@@ -250,8 +421,22 @@ def find_card_boxes(image: np.ndarray) -> list[tuple[int, int, int, int]]:
     boxes = [box for box, _ in kept]
     boxes.sort(key=lambda box: (box[1], box[0]))
     logger.debug(
-        "Deck screen: {n} card boxes after dedup", n=len(boxes)
+        "Deck screen: {n} card boxes after contour dedup", n=len(boxes)
     )
+
+    # ---- Fallback: brightness-variance grid when contours fail -------------
+    if len(boxes) < DECK_SIZE:
+        logger.debug(
+            "Deck screen: only {n} contour boxes, trying grid fallback",
+            n=len(boxes),
+        )
+        fallback = _grid_fallback_boxes(image, width, height)
+        if len(fallback) >= len(boxes):
+            boxes = fallback
+        logger.debug(
+            "Deck screen: {n} card boxes after fallback", n=len(boxes)
+        )
+
     return boxes
 
 
@@ -369,7 +554,8 @@ class DeckScreenReader:
             raise DeckReadError(
                 f"Found {len(boxes)} card faces on the screen, need "
                 f"{DECK_SIZE}. Open the deck screen so all {DECK_SIZE} "
-                "cards are visible, then try Copy Deck again."
+                "cards are visible (two rows of four), then try Copy Deck "
+                "again."
             )
         chosen = _select_deck_boxes(boxes)
         crops = [crop(image, box) for box in chosen]
