@@ -238,6 +238,29 @@ main {
 .deck-slot-noresults {
   color: var(--muted); font-size: 11px; padding: 6px 8px;
 }
+
+/* Evo toggle button on deck slots. */
+.deck-evo-toggle {
+  width: 26px; height: 26px; margin-left: 4px;
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--muted);
+  font-size: 11px; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.deck-evo-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.deck-evo-toggle.active {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+.deck-evo-toggle.active:hover { background: var(--accent-2); border-color: var(--accent-2); }
+
+/* Champion badge on deck slots. */
+.deck-champ-badge {
+  display: inline-block; margin-left: 4px; padding: 1px 6px;
+  background: var(--elixir); color: #fff; border-radius: 10px;
+  font-size: 10px; font-weight: 700; line-height: 1;
+  vertical-align: middle;
+}
+
 .deck-slot.filled { border-color: var(--ally); }
 #opp-deck-cards .deck-slot.filled { border-color: var(--enemy); }
 .deck-slot.unknown {

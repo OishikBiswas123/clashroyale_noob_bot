@@ -59,6 +59,9 @@ class BotConfig(_Section):
     auto_start_game: bool
     policy: Literal["builtin", "external"]
     deck: list[str]
+    # Per-deck-slot flags: whether each slot's card is played in evo form.
+    # Length must match DECK_SIZE; index i corresponds to deck[i].
+    deck_evo: list[bool]
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -88,6 +91,15 @@ class BotConfig(_Section):
             joined = ", ".join(unknown)
             raise ValueError(f"Unknown card(s) in deck: {joined}.")
         return normalized
+
+    @field_validator("deck_evo")
+    @classmethod
+    def _validate_deck_evo(cls, value: list[bool]) -> list[bool]:
+        if len(value) != DECK_SIZE:
+            raise ValueError(
+                f"deck_evo must have {DECK_SIZE} entries, got {len(value)}."
+            )
+        return [bool(v) for v in value]
 
 
 class AdbConfig(_Section):

@@ -297,11 +297,18 @@ $("save").onclick = async () => {
 
 function renderDeckSlots(container, cards, tag = "div", editable = false) {
   const known = Array.isArray(cards) ? cards : [];
+  const evoFlags = Array.isArray(config?.bot?.deck_evo)
+    ? config.bot.deck_evo
+    : new Array(DECK_SIZE).fill(false);
   const nodes = [];
   for (let i = 0; i < DECK_SIZE; i++) {
     const name = known[i];
     const filled = Boolean(name);
     const cls = "deck-slot " + (filled ? "filled" : "unknown");
+    const cardInfo = cardList.find(c => c.name === name);
+    const isChampion = cardInfo && cardInfo.is_champion;
+    const abilityCost = cardInfo ? cardInfo.ability_elixir_cost : 0;
+    const isEvo = evoFlags[i] === true;
     if (editable) {
       const wrapper = el("div", "deck-slot-selector");
       const input = el("input");
@@ -345,11 +352,38 @@ function renderDeckSlots(container, cards, tag = "div", editable = false) {
         setTimeout(() => { closeAllDropdowns(); saveDeckSlot(i, input.value); }, 150);
       });
 
-      wrapper.append(input, arrow, dropdown);
+      // Evo toggle button.
+      const evoBtn = el("button", "deck-evo-toggle " + (isEvo ? "active" : ""));
+      evoBtn.title = isEvo ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
+      evoBtn.textContent = "E";
+      evoBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const now = !isEvo;
+        evoBtn.classList.toggle("active", now);
+        evoBtn.title = now ? "Evo: on — click to turn off" : "Evo: off — click to turn on";
+        saveDeckEvo(i, now);
+      });
+
+      // Champion badge.
+      const champBadge = el("span", "deck-champ-badge");
+      if (isChampion) {
+        champBadge.textContent = "C+" + abilityCost;
+        champBadge.title = "Champion card — ability costs " + abilityCost + " elixir";
+      } else {
+        champBadge.style.display = "none";
+      }
+
+      wrapper.append(input, arrow, dropdown, evoBtn, champBadge);
       nodes.push(wrapper);
     } else {
       const slot = el(tag, cls, name ? pretty(name) : "?");
       slot.title = name ? pretty(name) : "Not confirmed yet";
+      if (isChampion) {
+        const badge = el("span", "deck-champ-badge");
+        badge.textContent = "C+" + abilityCost;
+        badge.title = "Champion — ability costs " + abilityCost + " elixir";
+        slot.appendChild(badge);
+      }
       nodes.push(slot);
     }
   }
@@ -448,6 +482,27 @@ async function saveDeckSlot(slot, value) {
     note.classList.add("error");
     note.textContent = e.message;
     // Re-render to revert the input.
+    showConfig(await api("GET", "/config"));
+  }
+}
+
+async function saveDeckEvo(slot, isEvo) {
+  const note = $("deck-edit-note");
+  try {
+    const current = await api("GET", "/config");
+    const evo = Array.isArray(current.bot?.deck_evo)
+      ? [...current.bot.deck_evo]
+      : new Array(DECK_SIZE).fill(false);
+    evo[slot] = isEvo;
+    await api("PATCH", "/config", { bot: { deck_evo: evo } });
+    note.classList.remove("error");
+    note.textContent = `Slot ${slot + 1} evo: ${isEvo ? "on" : "off"}.`;
+    setTimeout(() => { note.textContent = ""; }, 2000);
+    // Refresh to show validated value.
+    showConfig(await api("GET", "/config"));
+  } catch (e) {
+    note.classList.add("error");
+    note.textContent = e.message;
     showConfig(await api("GET", "/config"));
   }
 }

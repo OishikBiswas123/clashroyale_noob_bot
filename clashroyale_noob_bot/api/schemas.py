@@ -382,6 +382,10 @@ class CardOut(BaseModel):
     # Spells and the like: playable on any tile, not just your side.
     target_anywhere: bool
     units: list[str]
+    # Whether this is a champion/hero card with a special ability.
+    is_champion: bool = False
+    # Elixir cost to activate the champion's ability (0 if not a champion).
+    ability_elixir_cost: int = 0
 
 
 class UnitOut(BaseModel):
@@ -571,6 +575,8 @@ def card_out(card: Card) -> CardOut:
         cost=card.cost,
         target_anywhere=card.target_anywhere,
         units=[unit.name for unit in card.units],
+        is_champion=card.is_champion,
+        ability_elixir_cost=card.ability_elixir_cost,
     )
 
 

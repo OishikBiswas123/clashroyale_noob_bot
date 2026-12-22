@@ -16,7 +16,9 @@
    "type": "troop",
    "units": [
     "archer_queen"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "archers": {
    "cost": 3,
@@ -34,7 +36,8 @@
    "type": "troop",
    "units": [
     "archer"
-   ]
+   ],
+   "is_champion": false
   },
   "arrows": {
    "cost": 3,
@@ -50,7 +53,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "baby_dragon": {
    "cost": 4,
@@ -68,7 +72,8 @@
    "type": "troop",
    "units": [
     "baby_dragon"
-   ]
+   ],
+   "is_champion": false
   },
   "balloon": {
    "cost": 5,
@@ -87,7 +92,8 @@
    "units": [
     "balloon",
     "bomb"
-   ]
+   ],
+   "is_champion": false
   },
   "bandit": {
    "cost": 3,
@@ -105,7 +111,8 @@
    "type": "troop",
    "units": [
     "bandit"
-   ]
+   ],
+   "is_champion": false
   },
   "barbarian_barrel": {
    "cost": 2,
@@ -129,7 +136,8 @@
    "type": "spell",
    "units": [
     "barbarian"
-   ]
+   ],
+   "is_champion": false
   },
   "barbarian_hut": {
    "cost": 6,
@@ -148,7 +156,8 @@
    "units": [
     "barbarian_hut",
     "barbarian"
-   ]
+   ],
+   "is_champion": false
   },
   "barbarians": {
    "cost": 5,
@@ -166,7 +175,8 @@
    "type": "troop",
    "units": [
     "barbarian"
-   ]
+   ],
+   "is_champion": false
   },
   "bats": {
    "cost": 2,
@@ -184,7 +194,8 @@
    "type": "troop",
    "units": [
     "bat"
-   ]
+   ],
+   "is_champion": false
   },
   "battle_healer": {
    "cost": 4,
@@ -202,7 +213,8 @@
    "type": "troop",
    "units": [
     "battle_healer"
-   ]
+   ],
+   "is_champion": false
   },
   "battle_ram": {
    "cost": 4,
@@ -221,7 +233,8 @@
    "units": [
     "battle_ram",
     "barbarian"
-   ]
+   ],
+   "is_champion": false
   },
   "berserker": {
    "cost": 2,
@@ -239,7 +252,8 @@
    "type": "troop",
    "units": [
     "berserker"
-   ]
+   ],
+   "is_champion": false
   },
   "bomb_tower": {
    "cost": 4,
@@ -258,7 +272,8 @@
    "units": [
     "bomb_tower",
     "bomb"
-   ]
+   ],
+   "is_champion": false
   },
   "bomber": {
    "cost": 2,
@@ -276,7 +291,8 @@
    "type": "troop",
    "units": [
     "bomber"
-   ]
+   ],
+   "is_champion": false
   },
   "boss_bandit": {
    "cost": 6,
@@ -294,7 +310,9 @@
    "type": "troop",
    "units": [
     "boss_bandit"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "bowler": {
    "cost": 5,
@@ -312,7 +330,8 @@
    "type": "troop",
    "units": [
     "bowler"
-   ]
+   ],
+   "is_champion": false
   },
   "cannon": {
    "cost": 3,
@@ -330,7 +349,8 @@
    "type": "building",
    "units": [
     "cannon"
-   ]
+   ],
+   "is_champion": false
   },
   "cannon_cart": {
    "cost": 5,
@@ -348,7 +368,8 @@
    "type": "troop",
    "units": [
     "cannon_cart"
-   ]
+   ],
+   "is_champion": false
   },
   "clone": {
    "cost": 3,
@@ -364,7 +385,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "dark_prince": {
    "cost": 4,
@@ -382,7 +404,8 @@
    "type": "troop",
    "units": [
     "dark_prince"
-   ]
+   ],
+   "is_champion": false
   },
   "dart_goblin": {
    "cost": 3,
@@ -400,7 +423,8 @@
    "type": "troop",
    "units": [
     "dart_goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "earthquake": {
    "cost": 3,
@@ -416,7 +440,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "electro_dragon": {
    "cost": 5,
@@ -434,7 +459,8 @@
    "type": "troop",
    "units": [
     "electro_dragon"
-   ]
+   ],
+   "is_champion": false
   },
   "electro_giant": {
    "cost": 7,
@@ -452,7 +478,8 @@
    "type": "troop",
    "units": [
     "electro_giant"
-   ]
+   ],
+   "is_champion": false
   },
   "electro_spirit": {
    "cost": 1,
@@ -470,7 +497,8 @@
    "type": "troop",
    "units": [
     "electro_spirit"
-   ]
+   ],
+   "is_champion": false
   },
   "electro_wizard": {
    "cost": 4,
@@ -488,7 +516,8 @@
    "type": "troop",
    "units": [
     "electro_wizard"
-   ]
+   ],
+   "is_champion": false
   },
   "elite_barbarians": {
    "cost": 6,
@@ -506,7 +535,8 @@
    "type": "troop",
    "units": [
     "elite_barbarian"
-   ]
+   ],
+   "is_champion": false
   },
   "elixir_collector": {
    "cost": 6,
@@ -524,7 +554,8 @@
    "type": "building",
    "units": [
     "elixir_collector"
-   ]
+   ],
+   "is_champion": false
   },
   "elixir_golem": {
    "cost": 3,
@@ -544,7 +575,8 @@
     "elixir_golem_large",
     "elixir_golem_medium",
     "elixir_golem_small"
-   ]
+   ],
+   "is_champion": false
   },
   "executioner": {
    "cost": 5,
@@ -562,7 +594,8 @@
    "type": "troop",
    "units": [
     "executioner"
-   ]
+   ],
+   "is_champion": false
   },
   "fire_spirit": {
    "cost": 1,
@@ -580,7 +613,8 @@
    "type": "troop",
    "units": [
     "fire_spirit"
-   ]
+   ],
+   "is_champion": false
   },
   "fireball": {
    "cost": 4,
@@ -596,7 +630,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "firecracker": {
    "cost": 3,
@@ -614,7 +649,8 @@
    "type": "troop",
    "units": [
     "firecracker"
-   ]
+   ],
+   "is_champion": false
   },
   "fisherman": {
    "cost": 3,
@@ -632,7 +668,8 @@
    "type": "troop",
    "units": [
     "fisherman"
-   ]
+   ],
+   "is_champion": false
   },
   "flying_machine": {
    "cost": 4,
@@ -650,7 +687,8 @@
    "type": "troop",
    "units": [
     "flying_machine"
-   ]
+   ],
+   "is_champion": false
   },
   "freeze": {
    "cost": 4,
@@ -666,7 +704,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "furnace": {
    "cost": 4,
@@ -685,7 +724,8 @@
    "units": [
     "furnace",
     "fire_spirit"
-   ]
+   ],
+   "is_champion": false
   },
   "giant": {
    "cost": 5,
@@ -703,7 +743,8 @@
    "type": "troop",
    "units": [
     "giant"
-   ]
+   ],
+   "is_champion": false
   },
   "giant_skeleton": {
    "cost": 6,
@@ -722,7 +763,8 @@
    "units": [
     "giant_skeleton",
     "bomb"
-   ]
+   ],
+   "is_champion": false
   },
   "giant_snowball": {
    "cost": 2,
@@ -740,7 +782,8 @@
    "type": "spell",
    "units": [
     "giant_snowball"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_barrel": {
    "cost": 3,
@@ -764,7 +807,8 @@
    "type": "spell",
    "units": [
     "goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_cage": {
    "cost": 4,
@@ -783,7 +827,8 @@
    "units": [
     "goblin_cage",
     "brawler"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_curse": {
    "cost": 2,
@@ -801,7 +846,8 @@
    "type": "spell",
    "units": [
     "goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_demolisher": {
    "cost": 4,
@@ -819,7 +865,8 @@
    "type": "troop",
    "units": [
     "goblin_demolisher"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_drill": {
    "cost": 4,
@@ -838,7 +885,8 @@
    "units": [
     "goblin_drill",
     "goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_gang": {
    "cost": 3,
@@ -857,7 +905,8 @@
    "units": [
     "goblin",
     "spear_goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_giant": {
    "cost": 6,
@@ -877,7 +926,8 @@
     "goblin_giant",
     "spear_goblin",
     "goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_hut": {
    "cost": 4,
@@ -896,7 +946,8 @@
    "units": [
     "goblin_hut",
     "spear_goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "goblin_machine": {
    "cost": 5,
@@ -914,7 +965,8 @@
    "type": "troop",
    "units": [
     "goblin_machine"
-   ]
+   ],
+   "is_champion": false
   },
   "goblins": {
    "cost": 2,
@@ -932,7 +984,8 @@
    "type": "troop",
    "units": [
     "goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "goblinstein": {
    "cost": 5,
@@ -951,7 +1004,9 @@
    "units": [
     "goblinstein",
     "goblinstein_doctor"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "golden_knight": {
    "cost": 4,
@@ -969,7 +1024,9 @@
    "type": "troop",
    "units": [
     "golden_knight"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "golem": {
    "cost": 8,
@@ -988,7 +1045,8 @@
    "units": [
     "golem",
     "golemite"
-   ]
+   ],
+   "is_champion": false
   },
   "graveyard": {
    "cost": 5,
@@ -1006,7 +1064,8 @@
    "type": "spell",
    "units": [
     "skeleton"
-   ]
+   ],
+   "is_champion": false
   },
   "guards": {
    "cost": 3,
@@ -1024,7 +1083,8 @@
    "type": "troop",
    "units": [
     "guard"
-   ]
+   ],
+   "is_champion": false
   },
   "heal_spirit": {
    "cost": 1,
@@ -1048,7 +1108,8 @@
    "type": "spell",
    "units": [
     "heal_spirit"
-   ]
+   ],
+   "is_champion": false
   },
   "hog_rider": {
    "cost": 4,
@@ -1066,7 +1127,8 @@
    "type": "troop",
    "units": [
     "hog_rider"
-   ]
+   ],
+   "is_champion": false
   },
   "hunter": {
    "cost": 4,
@@ -1084,7 +1146,8 @@
    "type": "troop",
    "units": [
     "hunter"
-   ]
+   ],
+   "is_champion": false
   },
   "ice_golem": {
    "cost": 2,
@@ -1102,7 +1165,8 @@
    "type": "troop",
    "units": [
     "ice_golem"
-   ]
+   ],
+   "is_champion": false
   },
   "ice_spirit": {
    "cost": 1,
@@ -1120,7 +1184,8 @@
    "type": "troop",
    "units": [
     "ice_spirit"
-   ]
+   ],
+   "is_champion": false
   },
   "ice_wizard": {
    "cost": 3,
@@ -1138,7 +1203,8 @@
    "type": "troop",
    "units": [
     "ice_wizard"
-   ]
+   ],
+   "is_champion": false
   },
   "inferno_dragon": {
    "cost": 4,
@@ -1156,7 +1222,8 @@
    "type": "troop",
    "units": [
     "inferno_dragon"
-   ]
+   ],
+   "is_champion": false
   },
   "inferno_tower": {
    "cost": 5,
@@ -1174,7 +1241,8 @@
    "type": "building",
    "units": [
     "inferno_tower"
-   ]
+   ],
+   "is_champion": false
   },
   "knight": {
    "cost": 3,
@@ -1192,7 +1260,8 @@
    "type": "troop",
    "units": [
     "knight"
-   ]
+   ],
+   "is_champion": false
   },
   "lava_hound": {
    "cost": 7,
@@ -1211,7 +1280,8 @@
    "units": [
     "lava_hound",
     "lava_pup"
-   ]
+   ],
+   "is_champion": false
   },
   "lightning": {
    "cost": 6,
@@ -1227,7 +1297,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "little_prince": {
    "cost": 3,
@@ -1246,7 +1317,9 @@
    "units": [
     "little_prince",
     "royal_guardian"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "lumberjack": {
    "cost": 4,
@@ -1264,7 +1337,8 @@
    "type": "troop",
    "units": [
     "lumberjack"
-   ]
+   ],
+   "is_champion": false
   },
   "magic_archer": {
    "cost": 4,
@@ -1282,7 +1356,8 @@
    "type": "troop",
    "units": [
     "magic_archer"
-   ]
+   ],
+   "is_champion": false
   },
   "mega_knight": {
    "cost": 7,
@@ -1300,7 +1375,8 @@
    "type": "troop",
    "units": [
     "mega_knight"
-   ]
+   ],
+   "is_champion": false
   },
   "mega_minion": {
    "cost": 3,
@@ -1318,7 +1394,8 @@
    "type": "troop",
    "units": [
     "mega_minion"
-   ]
+   ],
+   "is_champion": false
   },
   "mighty_miner": {
    "cost": 4,
@@ -1337,7 +1414,9 @@
    "units": [
     "mighty_miner",
     "bomb"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "miner": {
    "cost": 3,
@@ -1355,7 +1434,8 @@
    "type": "troop",
    "units": [
     "miner"
-   ]
+   ],
+   "is_champion": false
   },
   "minion_horde": {
    "cost": 5,
@@ -1373,7 +1453,8 @@
    "type": "troop",
    "units": [
     "minion"
-   ]
+   ],
+   "is_champion": false
   },
   "minions": {
    "cost": 3,
@@ -1391,7 +1472,8 @@
    "type": "troop",
    "units": [
     "minion"
-   ]
+   ],
+   "is_champion": false
   },
   "minipekka": {
    "cost": 4,
@@ -1409,7 +1491,8 @@
    "type": "troop",
    "units": [
     "minipekka"
-   ]
+   ],
+   "is_champion": false
   },
   "mirror": {
    "cost": 1,
@@ -1425,7 +1508,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "monk": {
    "cost": 5,
@@ -1443,7 +1527,9 @@
    "type": "troop",
    "units": [
     "monk"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "mortar": {
    "cost": 4,
@@ -1462,7 +1548,8 @@
    "units": [
     "mortar",
     "goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "mother_witch": {
    "cost": 4,
@@ -1481,7 +1568,8 @@
    "units": [
     "mother_witch",
     "hog"
-   ]
+   ],
+   "is_champion": false
   },
   "musketeer": {
    "cost": 4,
@@ -1499,7 +1587,8 @@
    "type": "troop",
    "units": [
     "musketeer"
-   ]
+   ],
+   "is_champion": false
   },
   "night_witch": {
    "cost": 4,
@@ -1518,7 +1607,8 @@
    "units": [
     "night_witch",
     "bat"
-   ]
+   ],
+   "is_champion": false
   },
   "pekka": {
    "cost": 7,
@@ -1536,7 +1626,8 @@
    "type": "troop",
    "units": [
     "pekka"
-   ]
+   ],
+   "is_champion": false
   },
   "phoenix": {
    "cost": 4,
@@ -1556,7 +1647,8 @@
     "phoenix_large",
     "phoenix_egg",
     "phoenix_small"
-   ]
+   ],
+   "is_champion": false
   },
   "poison": {
    "cost": 4,
@@ -1572,7 +1664,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "prince": {
    "cost": 5,
@@ -1590,7 +1683,8 @@
    "type": "troop",
    "units": [
     "prince"
-   ]
+   ],
+   "is_champion": false
   },
   "princess": {
    "cost": 3,
@@ -1608,7 +1702,8 @@
    "type": "troop",
    "units": [
     "princess"
-   ]
+   ],
+   "is_champion": false
   },
   "rage": {
    "cost": 2,
@@ -1630,7 +1725,8 @@
    ],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "ram_rider": {
    "cost": 5,
@@ -1648,7 +1744,8 @@
    "type": "troop",
    "units": [
     "ram_rider"
-   ]
+   ],
+   "is_champion": false
   },
   "rascals": {
    "cost": 5,
@@ -1667,7 +1764,8 @@
    "units": [
     "rascal_boy",
     "rascal_girl"
-   ]
+   ],
+   "is_champion": false
   },
   "rocket": {
    "cost": 6,
@@ -1683,7 +1781,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "royal_delivery": {
    "cost": 3,
@@ -1701,7 +1800,8 @@
    "type": "spell",
    "units": [
     "royal_recruit"
-   ]
+   ],
+   "is_champion": false
   },
   "royal_ghost": {
    "cost": 3,
@@ -1719,7 +1819,8 @@
    "type": "troop",
    "units": [
     "royal_ghost"
-   ]
+   ],
+   "is_champion": false
   },
   "royal_giant": {
    "cost": 6,
@@ -1737,7 +1838,8 @@
    "type": "troop",
    "units": [
     "royal_giant"
-   ]
+   ],
+   "is_champion": false
   },
   "royal_hogs": {
    "cost": 5,
@@ -1755,7 +1857,8 @@
    "type": "troop",
    "units": [
     "royal_hog"
-   ]
+   ],
+   "is_champion": false
   },
   "royal_recruits": {
    "cost": 7,
@@ -1773,7 +1876,8 @@
    "type": "troop",
    "units": [
     "royal_recruit"
-   ]
+   ],
+   "is_champion": false
   },
   "rune_giant": {
    "cost": 4,
@@ -1791,7 +1895,8 @@
    "type": "troop",
    "units": [
     "rune_giant"
-   ]
+   ],
+   "is_champion": false
   },
   "skeleton_army": {
    "cost": 3,
@@ -1809,7 +1914,8 @@
    "type": "troop",
    "units": [
     "skeleton"
-   ]
+   ],
+   "is_champion": false
   },
   "skeleton_barrel": {
    "cost": 3,
@@ -1828,7 +1934,8 @@
    "units": [
     "skeleton_barrel",
     "skeleton"
-   ]
+   ],
+   "is_champion": false
   },
   "skeleton_dragons": {
    "cost": 4,
@@ -1846,7 +1953,8 @@
    "type": "troop",
    "units": [
     "skeleton_dragon"
-   ]
+   ],
+   "is_champion": false
   },
   "skeleton_king": {
    "cost": 4,
@@ -1865,7 +1973,9 @@
    "units": [
     "skeleton_king",
     "skeleton"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   },
   "skeletons": {
    "cost": 1,
@@ -1883,7 +1993,8 @@
    "type": "troop",
    "units": [
     "skeleton"
-   ]
+   ],
+   "is_champion": false
   },
   "sparky": {
    "cost": 6,
@@ -1901,7 +2012,8 @@
    "type": "troop",
    "units": [
     "sparky"
-   ]
+   ],
+   "is_champion": false
   },
   "spear_goblins": {
    "cost": 2,
@@ -1919,7 +2031,8 @@
    "type": "troop",
    "units": [
     "spear_goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "spirit_empress": {
    "cost": 6,
@@ -1938,7 +2051,8 @@
    "units": [
     "spirit_empress_mounted",
     "spirit_empress"
-   ]
+   ],
+   "is_champion": false
   },
   "suspicious_bush": {
    "cost": 2,
@@ -1957,7 +2071,8 @@
    "units": [
     "suspicious_bush",
     "goblin"
-   ]
+   ],
+   "is_champion": false
   },
   "tesla": {
    "cost": 4,
@@ -1975,7 +2090,8 @@
    "type": "building",
    "units": [
     "tesla"
-   ]
+   ],
+   "is_champion": false
   },
   "the_log": {
    "cost": 2,
@@ -1991,7 +2107,8 @@
    "summons": [],
    "target_anywhere": false,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "three_musketeers": {
    "cost": 9,
@@ -2019,7 +2136,8 @@
    "type": "troop",
    "units": [
     "musketeer"
-   ]
+   ],
+   "is_champion": false
   },
   "tombstone": {
    "cost": 3,
@@ -2038,7 +2156,8 @@
    "units": [
     "tombstone",
     "skeleton"
-   ]
+   ],
+   "is_champion": false
   },
   "tornado": {
    "cost": 3,
@@ -2054,7 +2173,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "valkyrie": {
    "cost": 4,
@@ -2072,7 +2192,8 @@
    "type": "troop",
    "units": [
     "valkyrie"
-   ]
+   ],
+   "is_champion": false
   },
   "vines": {
    "cost": 3,
@@ -2088,7 +2209,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "void": {
    "cost": 5,
@@ -2104,7 +2226,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "wall_breakers": {
    "cost": 2,
@@ -2122,7 +2245,8 @@
    "type": "troop",
    "units": [
     "wall_breaker"
-   ]
+   ],
+   "is_champion": false
   },
   "witch": {
    "cost": 5,
@@ -2141,7 +2265,8 @@
    "units": [
     "witch",
     "skeleton"
-   ]
+   ],
+   "is_champion": false
   },
   "wizard": {
    "cost": 5,
@@ -2159,7 +2284,8 @@
    "type": "troop",
    "units": [
     "wizard"
-   ]
+   ],
+   "is_champion": false
   },
   "x_bow": {
    "cost": 6,
@@ -2177,7 +2303,8 @@
    "type": "building",
    "units": [
     "x_bow"
-   ]
+   ],
+   "is_champion": false
   },
   "zap": {
    "cost": 2,
@@ -2193,7 +2320,8 @@
    "summons": [],
    "target_anywhere": true,
    "type": "spell",
-   "units": []
+   "units": [],
+   "is_champion": false
   },
   "zappies": {
    "cost": 4,
@@ -2211,7 +2339,8 @@
    "type": "troop",
    "units": [
     "zappy"
-   ]
+   ],
+   "is_champion": false
   },
   "barbarian_king": {
    "cost": 7,
@@ -2229,7 +2358,9 @@
    "type": "troop",
    "units": [
     "barbarian_king"
-   ]
+   ],
+   "is_champion": true,
+   "ability_elixir_cost": 1
   }
  },
  "elixir": {

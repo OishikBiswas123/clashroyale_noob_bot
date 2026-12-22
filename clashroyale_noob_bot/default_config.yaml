@@ -37,6 +37,18 @@ bot:
     - musketeer
     - witch
 
+  # Per-deck-slot evo flags: whether each slot's card is played in evolved form.
+  # Index i corresponds to deck[i]. Set true when you expect that card in evo form.
+  deck_evo:
+    - false
+    - false
+    - false
+    - false
+    - false
+    - false
+    - false
+    - false
+
 adb:
   # The serial number of your device
   # Use adb devices to obtain it

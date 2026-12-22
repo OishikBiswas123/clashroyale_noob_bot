@@ -20,6 +20,10 @@ class Card:
     # Every unit it can put in the arena: what it summons, and what those
     # spawn, drop or turn into.
     units: tuple[Unit, ...] = ()
+    # Whether this is a champion/hero card with a special ability.
+    is_champion: bool = False
+    # Elixir cost to activate the champion's ability (0 if not a champion).
+    ability_elixir_cost: int = 0
 
 
 class _CardsNamespace:
@@ -158,6 +162,8 @@ class _CardsNamespace:
                 id_=card["id"],
                 target_anywhere=card["target_anywhere"],
                 units=tuple(Units.by_name(unit) for unit in card["units"]),
+                is_champion=card.get("is_champion", False),
+                ability_elixir_cost=card.get("ability_elixir_cost", 0),
             )
             for name, card in sorted(game_data.data()["cards"].items())
         }
