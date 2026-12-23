@@ -70,3 +70,25 @@ def unit_factory() -> UnitFactory:
 def default_config() -> Config:
     """The shipped default settings, ignoring any local config.yaml."""
     return load_config(user_config_path=os.devnull + ".missing")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_device_server(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """Keep tests from touching the real device's screen server.
+
+    The capture transport tests in ``test_capture_sequence.py`` and
+    ``test_screen_server_lifecycle.py`` replace the adb/socket layer
+    themselves, so they need the real methods.
+    """
+    if request.node.path.name in {
+        "test_capture_sequence.py",
+        "test_screen_server_lifecycle.py",
+    }:
+        return
+    from clashroyale_noob_bot.capture import ScreenCapture
+
+    monkeypatch.setattr(ScreenCapture, "_start_device_server", lambda self: None)
+    monkeypatch.setattr(ScreenCapture, "_stop_device_server", lambda self: None)
+    monkeypatch.setattr(ScreenCapture, "_try_connect", lambda self: None)

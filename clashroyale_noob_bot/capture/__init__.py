@@ -32,7 +32,7 @@ import cv2
 import numpy as np
 from loguru import logger
 
-from clashroyale_noob_bot.constants.paths import ADB_PATH
+from clashroyale_noob_bot.constants.paths import ADB_PATH, JPEG_SERVER_PATH
 from clashroyale_noob_bot.constants.screenshot import (
     SCREENSHOT_HEIGHT,
     SCREENSHOT_WIDTH,
@@ -44,6 +44,9 @@ VERSION = 1
 QUALITY = 80
 START_TIMEOUT = 10
 REPLY_TIMEOUT = 5
+# How many failed connection attempts before a warning is logged, so a
+# missing or dead screen server doesn't fail silently.
+CONNECT_WARN_ATTEMPTS = 10
 
 HEADER = struct.Struct(">4siiiii")
 FRAME = struct.Struct(">qqi")
@@ -96,6 +99,9 @@ class ScreenCapture:
 
     Only one ADB port forwarding rule is active at a time. It is created on
     first connect and removed when :meth:`stop` or :meth:`close` is called.
+    This class also owns the screen server process on the device: it pushes
+    and launches it in :meth:`start` and shuts it down in :meth:`stop`, so
+    callers never need to start a separate JPEG server.
     """
 
     def __init__(
@@ -120,6 +126,8 @@ class ScreenCapture:
         self._port: int | None = None
         self._sock: socket.socket | None = None
         self._sock_lock = threading.Lock()
+        self._server_process: subprocess.Popen | None = None
+        self._server_started = False
         self._capture_fps = 0.0
         self._capture_frame_count = 0
         self._capture_fps_start = time.monotonic()
@@ -137,9 +145,9 @@ class ScreenCapture:
     def stop(self) -> None:
         """Stop the capture thread and release all resources.
 
-        Safe to call multiple times. Removes the ADB port forward and closes
-        the active socket so the capture thread cannot remain alive after
-        shutdown.
+        Safe to call multiple times. Removes the ADB port forward, closes
+        the active socket and stops the screen server on the device so the
+        capture thread cannot remain alive after shutdown.
         """
         self._stop.set()
         self._closed.set()
@@ -155,6 +163,7 @@ class ScreenCapture:
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(timeout=5)
         self._remove_forward()
+        self._stop_device_server()
         self._thread = None
         self._started = False
 
@@ -202,10 +211,24 @@ class ScreenCapture:
         self._port = None
 
     def _run(self) -> None:
-        """Runs on the capture thread: repeatedly asks for frames as fast as
-        the device can send them."""
+        """Runs on the capture thread: starts the device screen server if
+        needed, then repeatedly asks it for frames as fast as the device can
+        send them."""
         while not self._stop.is_set():
             try:
+                # Own the screen server lifecycle: the device-side server
+                # must be running before a connection can return frames.
+                if (
+                    self._server_process is None
+                    or self._server_process.poll() is not None
+                ):
+                    if self._server_started:
+                        logger.warning(
+                            "The screen server on the device stopped; "
+                            "restarting it."
+                        )
+                        self._stop_device_server()
+                    self._start_device_server()
                 client = self._connect_once()
                 try:
                     while not self._stop.is_set():
@@ -232,17 +255,33 @@ class ScreenCapture:
                             # Screen off: wait briefly, then try again.
                             self._stop.wait(0.5)
                         # status == NO_NEW_IMAGE: just ask again immediately.
-                except (OSError, EOFError, ScreenServerError):
+                except (OSError, EOFError, ScreenServerError) as e:
                     if self._stop.is_set():
                         break
-                    logger.warning("Screen connection lost; reconnecting...")
+                    logger.warning(
+                        f"Screen connection lost ({e}); reconnecting..."
+                    )
                     time.sleep(0.5)
                 finally:
                     with contextlib.suppress(Exception):
                         client.close()
+                    with self._sock_lock:
+                        if self._sock is not None:
+                            with contextlib.suppress(OSError):
+                                self._sock.close()
+                            self._sock = None
                     client = None
                 if not self._stop.is_set():
                     time.sleep(0.1)
+            except ScreenServerError as e:
+                if self._stop.is_set():
+                    break
+                logger.warning(
+                    f"Screen server error: {e}. Retrying in 1 second..."
+                )
+                self._stop_device_server()
+                if self._stop.wait(1.0):
+                    break
             except Exception:
                 if not self._stop.is_set():
                     logger.exception("Screen capture thread error")
@@ -261,13 +300,141 @@ class ScreenCapture:
         """Return the measured capture frames per second."""
         return self._capture_fps
 
+    def _adb_best_effort(self, *args: str, timeout: float = 5) -> None:
+        """Run an adb command during cleanup; failures are only logged."""
+        try:
+            subprocess.run(
+                [ADB_PATH, "-s", self.device_serial, *args],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as e:
+            logger.debug(f"Screen server cleanup adb {args} failed: {e}")
+
+    @staticmethod
+    def _log_server_output(process: subprocess.Popen) -> None:
+        if process.stdout is None:
+            return
+        try:
+            for line in process.stdout:
+                logger.debug(f"Screen server: {line.rstrip()}")
+        except (OSError, ValueError):
+            # The pipe was closed when the process stopped. That is expected.
+            pass
+
+    def _start_device_server(self) -> None:
+        """Start the JPEG screen server on the device.
+
+        The server is pushed and run with app_process over adb (the same
+        protocol as ``jpeg_screen.JpegScreen``). It must be alive before
+        ``_connect_once`` can open a connection through the port forward.
+        """
+        if self._stop.is_set():
+            raise ScreenServerError("Stopped before starting the screen server")
+        logger.info(f"Starting the screen server on {self.device_serial}...")
+        # A server left by a bot that didn't shut down cleanly still holds
+        # the socket name.
+        self._adb_best_effort("shell", "pkill -f JpegServer", timeout=10)
+        pushed = subprocess.run(
+            [
+                ADB_PATH,
+                "-s",
+                self.device_serial,
+                "push",
+                JPEG_SERVER_PATH,
+                REMOTE_PATH,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if pushed.returncode != 0:
+            raise ScreenServerError(
+                f"Couldn't copy the screen server to the device: "
+                f"{pushed.stderr.strip()}"
+            )
+        command = (
+            f"CLASSPATH={REMOTE_PATH} app_process / JpegServer "
+            f"{self.width} {self.height} {self.quality}"
+        )
+        process = subprocess.Popen(
+            [ADB_PATH, "-s", self.device_serial, "shell", command],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if self._stop.is_set():
+            # stop() ran while the server was launching; don't leak it.
+            with contextlib.suppress(OSError):
+                process.terminate()
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                process.wait(timeout=5)
+            if process.stdout is not None:
+                with contextlib.suppress(Exception):
+                    process.stdout.close()
+            self._adb_best_effort("shell", "pkill -f JpegServer")
+            raise ScreenServerError("Stopped while starting the screen server")
+        self._server_process = process
+        self._server_started = True
+        threading.Thread(
+            target=self._log_server_output,
+            args=(process,),
+            daemon=True,
+            name="screen-server-log",
+        ).start()
+
+    def _stop_device_server(self) -> None:
+        """Stop the device-side screen server and its adb shell wrapper."""
+        process, self._server_process = self._server_process, None
+        started, self._server_started = self._server_started, False
+        if process is not None and process.poll() is None:
+            with contextlib.suppress(OSError):
+                process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(OSError):
+                    process.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=5)
+        if process is not None and process.stdout is not None:
+            # While the server runs, a daemon thread drains this pipe; closing
+            # it after the process stopped releases the handle.
+            with contextlib.suppress(Exception):
+                process.stdout.close()
+        if started:
+            # Terminating adb doesn't always stop the server on the device.
+            self._adb_best_effort("shell", "pkill -f JpegServer")
+
     def _connect_once(self) -> JpegScreenClient:
         """Connect to the screen server. Retries until successful or stopped."""
+        attempts = 0
         while not self._stop.is_set():
+            process = self._server_process
+            if process is not None and process.poll() is not None:
+                raise ScreenServerError(
+                    "The screen server stopped on the device (its output "
+                    "is in the debug log)."
+                )
             sock = self._try_connect()
             if sock is not None:
+                if attempts:
+                    logger.info(
+                        f"Connected to the screen server after "
+                        f"{attempts} attempt(s)."
+                    )
                 return sock
-            time.sleep(0.5)
+            attempts += 1
+            if attempts == CONNECT_WARN_ATTEMPTS or attempts % 20 == 0:
+                logger.warning(
+                    f"Waiting for the screen server on {self.device_serial} "
+                    f"({attempts} attempts so far)..."
+                )
+            self._stop.wait(0.5)
         raise ScreenServerError("Stopped while connecting")
 
     def _try_connect(self) -> JpegScreenClient | None:
@@ -276,6 +443,7 @@ class ScreenCapture:
             self._port = self._forward_port()
             if self._port is None:
                 return None
+        sock: socket.socket | None = None
         try:
             sock = socket.create_connection(
                 ("127.0.0.1", self._port), timeout=REPLY_TIMEOUT
@@ -288,6 +456,12 @@ class ScreenCapture:
                 self._sock = sock
             return JpegScreenClient(sock)
         except (OSError, EOFError, ScreenServerError):
+            if sock is not None:
+                with self._sock_lock:
+                    if self._sock is sock:
+                        self._sock = None
+                with contextlib.suppress(OSError):
+                    sock.close()
             return None
 
     def _forward_port(self) -> int | None:

@@ -85,8 +85,8 @@ class Emulator:
         self._check_android_version()
         try:
             self._set_display()
-            # Only start the JPEG screen server if no shared capture is
-            # provided. The capture thread owns the single device connection.
+            # A shared ScreenCapture owns the device screen server and its
+            # single connection, so don't start a second JpegScreen here.
             if screen_capture is None:
                 self._start_screen()
         except BaseException:
